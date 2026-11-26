@@ -40,6 +40,25 @@ class PlaybackResolverFailureTrackerTest {
     }
 
     @Test
+    fun cooldownSettingAppliesToFailuresRecordedAfterItChanges() {
+        var now = 0L
+        var cooldown = 100L
+        val tracker = PlaybackResolverFailureTracker(
+            nowProvider = { now },
+            cooldownMsProvider = { cooldown },
+        )
+        tracker.markFailed(song("dynamic"), Quality.K320, "api-one")
+        cooldown = 300L
+        now = 101L
+        tracker.markFailed(song("dynamic"), Quality.K320, "api-two")
+
+        now = 201L
+        assertEquals(setOf("api-two"), tracker.skippedResolverSourceIds(song("dynamic"), Quality.K320))
+        now = 401L
+        assertTrue(tracker.skippedResolverSourceIds(song("dynamic"), Quality.K320).isEmpty())
+    }
+
+    @Test
     fun evictsOldMusicEntriesWhenCapacityIsReached() {
         val tracker = PlaybackResolverFailureTracker(maxEntries = 1)
         val first = song("1")

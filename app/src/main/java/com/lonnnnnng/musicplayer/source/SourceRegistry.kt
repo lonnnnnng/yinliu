@@ -3,6 +3,9 @@ package com.lonnnnnng.musicplayer.source
 import com.lonnnnnng.musicplayer.model.MusicItem
 import com.lonnnnnng.musicplayer.model.ContentSourcePreferences
 import com.lonnnnnng.musicplayer.model.SourceId
+import com.lonnnnnng.musicplayer.resolver.MusicResolveSettings
+import com.lonnnnnng.musicplayer.resolver.ResolveSettingsContext
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -18,6 +21,7 @@ class SourceRegistry(
         MiguSourceSdk(),
     ),
     private val preferencesProvider: () -> ContentSourcePreferences = { ContentSourcePreferences() },
+    private val resolveSettingsProvider: () -> MusicResolveSettings = { MusicResolveSettings() },
 ) : AlternateMusicCandidateProvider {
     private val sourcesById = sources.associateBy { it.source.value }
     private val availableSources: List<SourceId> = sources.map { it.source }
@@ -153,6 +157,7 @@ class SourceRegistry(
         music: MusicItem,
         targetSources: List<SourceId>,
     ): List<MusicItem> {
+        val settings = currentCoroutineContext()[ResolveSettingsContext]?.settings ?: resolveSettingsProvider().sanitized()
         val keyword = music.searchKeyword()
         if (keyword.isBlank()) return emptyList()
         val enabledIds = registeredSources.map { it.value }.toSet()
@@ -163,8 +168,8 @@ class SourceRegistry(
             .map { targetSource -> async {
                 // long: 一个音乐平台失联不应吃掉候选阶段预算，成功平台的候选仍保留；外层取消必须继续传播。
                 try {
-                    withTimeoutOrNull(5_000L) {
-                        searchMusic(targetSource, keyword, limit = ALTERNATIVE_SEARCH_LIMIT).list
+                    withTimeoutOrNull(settings.alternateSearchTimeoutMs) {
+                        searchMusic(targetSource, keyword, limit = settings.alternateSearchResultLimit).list
                     }.orEmpty()
                 } catch (error: Exception) {
                     if (error is CancellationException) throw error
@@ -202,7 +207,4 @@ class SourceRegistry(
             .trim()
     }
 
-    private companion object {
-        const val ALTERNATIVE_SEARCH_LIMIT = 10
-    }
 }

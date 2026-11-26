@@ -8,7 +8,8 @@ import com.lonnnnnng.musicplayer.model.*
 import com.lonnnnnng.musicplayer.persistence.*
 import com.lonnnnnng.musicplayer.persistence.db.AppDatabase
 import com.lonnnnnng.musicplayer.resolver.EnabledUserApiMusicResolver
-import com.lonnnnnng.musicplayer.resolver.MusicResolvePolicy
+import com.lonnnnnng.musicplayer.resolver.ResolveSettingsContext
+import com.lonnnnnng.musicplayer.resolver.MusicResolveSettings
 import com.lonnnnnng.musicplayer.resolver.MusicResolveTimeoutException
 import com.lonnnnnng.musicplayer.source.SourceRegistry
 import com.lonnnnnng.musicplayer.userapi.*
@@ -27,11 +28,13 @@ class PlaybackSession(context: Context) {
     val queue = PlaybackQueue()
     val settingsStore = AppSettingsStore(appContext)
     private val queueStore = PlaybackQueueStore(appContext)
+    private var musicResolveSettings = MusicResolveSettings()
     val libraryRepository = MusicLibraryRepository(AppDatabase.getInstance(appContext))
     val userApiRepository = UserApiRepository(appContext, AppDatabase.getInstance(appContext))
     val userApiPreferences = UserApiPreferences(appContext)
     val updateEvents = Channel<UserApiUpdateAlert>(Channel.BUFFERED)
-    val runtime = QuickJsUserApiRuntime(configStore = userApiPreferences, onUpdateAlert = { updateEvents.trySend(it) })
+    // long: 播放请求的外层配置负责限时，运行时上限覆盖最大可选值，避免隐藏的 15 秒提前截断。
+    val runtime = QuickJsUserApiRuntime(requestTimeoutMs = 60_000L, configStore = userApiPreferences, onUpdateAlert = { updateEvents.trySend(it) })
     val capabilities = mutableStateOf<List<UserApiCapability>>(emptyList())
     val loadedRuntimeApiId = mutableStateOf<String?>(null)
     val scriptText = mutableStateOf("")
@@ -39,14 +42,23 @@ class PlaybackSession(context: Context) {
     val defaultPreferredQuality = mutableStateOf(Quality.K320)
     val sleepTimerEndAtMs = MutableStateFlow<Long?>(null)
     val messages = MutableStateFlow("")
-    val sourceRegistry = SourceRegistry(preferencesProvider = { contentSourcePreferences.value })
+    val sourceRegistry = SourceRegistry(
+        preferencesProvider = { contentSourcePreferences.value },
+        resolveSettingsProvider = { musicResolveSettings },
+    )
     val metadataClient = UserApiMetadataClient(runtime, capabilitiesProvider = { capabilities.value })
     // long: Android 的冷却时间包含深度休眠，锁屏五分钟后不应继续沿用休眠前的失败记录。
-    private val resolverFailures = PlaybackResolverFailureTracker(nowProvider = SystemClock::elapsedRealtime)
-    private val errorRetries = PlaybackErrorRetryTracker(nowProvider = SystemClock::elapsedRealtime)
+    private val resolverFailures = PlaybackResolverFailureTracker(
+        nowProvider = SystemClock::elapsedRealtime,
+        cooldownMsProvider = { musicResolveSettings.failureCooldownMs },
+    )
+    private val errorRetries = PlaybackErrorRetryTracker(
+        nowProvider = SystemClock::elapsedRealtime,
+        cooldownMsProvider = { musicResolveSettings.failureCooldownMs },
+    )
     val resolver = EnabledUserApiMusicResolver(
         currentRuntime = runtime,
-        runtimeFactory = { QuickJsUserApiRuntime(configStore = userApiPreferences, onUpdateAlert = { updateEvents.trySend(it) }) },
+        runtimeFactory = { QuickJsUserApiRuntime(requestTimeoutMs = 60_000L, initializationTimeoutMs = 60_000L, configStore = userApiPreferences, onUpdateAlert = { updateEvents.trySend(it) }) },
         currentApiIdProvider = { loadedRuntimeApiId.value },
         currentCapabilitiesProvider = { capabilities.value },
         enabledUserApisProvider = { userApiRepository.loadEnabledUserApis() },
@@ -54,19 +66,32 @@ class PlaybackSession(context: Context) {
         alternateMusicCandidateProvider = sourceRegistry,
         toggleTargetSourcesProvider = { sourceRegistry.registeredSources },
         skippedUserApiIdsProvider = { music, quality -> resolverFailures.skippedResolverSourceIds(music, quality) },
+        settingsProvider = { musicResolveSettings },
     )
     val musicDownloadManager = MusicDownloadManager(appContext, resolver)
     val cachedAudioPlayback = CachedAudioPlayback(libraryRepository)
     val controller = PlaybackController(
         resolver = resolver, player = player,
-        recordPlay = { music, quality -> libraryRepository.recordPlay(music, quality) },
+        recordPlay = { music, quality ->
+            // long: 历史落库不占解析预算，也不能在地址已提交后拖延暂停或触发超时误跳。
+            scope.launch {
+                runCatching { libraryRepository.recordPlay(music, quality) }
+                    .onFailure { logFailure("record_play_failed", it) }
+            }
+            Unit
+        },
         getPlaybackPosition = { libraryRepository.getPlaybackPosition(it) },
         savePlaybackPosition = { music, position, duration -> libraryRepository.savePlaybackPosition(music, position, duration) },
     )
     private val runtimeMutex = Mutex()
     private var activeRequest: Deferred<String>? = null
     private var requestSequence = 0L
-    private var playbackDeadlineMs: Long? = null
+    private var workDeadlineMs: Long? = null
+    private var mediaRecoveryAllowed = true
+    private val autoSkipRunner = PlaybackAutoSkipRunner(SystemClock::elapsedRealtime)
+    internal val transitionTimeoutMs: Long
+        get() = ((workDeadlineMs?.minus(SystemClock.elapsedRealtime())
+            ?: musicResolveSettings.totalBudgetMs).coerceAtLeast(1L) + 5_000L)
     private var sleepJob: Job? = null
     var hasUi: Boolean = false
         private set
@@ -125,9 +150,7 @@ class PlaybackSession(context: Context) {
             var lastSaved = 0L
             var lastError = 0L
             player.state.collect { state ->
-                // long: 只有真实播放进度开始推进才结束本轮恢复预算；playUrl 的 Preparing 状态不算播放成功。
-                if (!isResolving && controller.state.value is PlaybackUiState.Playing &&
-                    state.isPlaying && state.currentPositionMs > 0 && state.message == "Playing") playbackDeadlineMs = null
+                if (!isResolving && state.isPlaying && state.message == "Playing") mediaRecoveryAllowed = true
                 if (state.savePlayPosition && state.isPlaying && state.currentPositionMs > 0 &&
                     kotlin.math.abs(state.currentPositionMs - lastSaved) >= 5_000L) {
                     controller.saveCurrentPlaybackPosition()
@@ -135,7 +158,8 @@ class PlaybackSession(context: Context) {
                 }
                 if (state.playbackErrorEventId != 0L && state.playbackErrorEventId != lastError) {
                     lastError = state.playbackErrorEventId
-                    scope.launch { recoverPlaybackError(state) }
+                    // long: 启动阶段由当前请求等待并处理错误；独立恢复只负责已经开始播放的媒体。
+                    if (!isResolving && mediaRecoveryAllowed) scope.launch { recoverPlaybackError(state) }
                 }
             }
         }
@@ -143,7 +167,13 @@ class PlaybackSession(context: Context) {
 
     suspend fun awaitReady() = ready.await()
 
+    fun updateMusicResolveSettings(settings: MusicResolveSettings) {
+        // long: 设置保存后先更新进程内解析器，避免用户立刻播放时读到 DataStore 收集前的旧值。
+        musicResolveSettings = settings.sanitized()
+    }
+
     private fun applySettings(settings: AppSettings) {
+        musicResolveSettings = settings.musicResolveSettings.sanitized()
         contentSourcePreferences.value = settings.contentSourcePreferences.sanitized(sourceRegistry.allSources)
         defaultPreferredQuality.value = settings.preferredQuality
         queue.setPlayMode(settings.playMode)
@@ -190,45 +220,91 @@ class PlaybackSession(context: Context) {
         ?: Quality.K320
 
     suspend fun playMusic(music: MusicItem, refresh: Boolean = false, restoreSavedPosition: Boolean = true): String =
-        submit { play(music, refresh, restoreSavedPosition) }
+        submit(trackBudgetManaged = true) {
+            playWithAutoSkip(
+                music,
+                firstAttempts = musicResolveSettings.trackAttempts,
+                refresh = refresh,
+                restoreSavedPosition = restoreSavedPosition,
+            )
+        }
 
     suspend fun playDirectMusic(music: MusicItem, url: String, restoreSavedPosition: Boolean = true,
-        selectForQueue: Boolean = true, fromCache: Boolean = false): String = submit {
-        if (selectForQueue) select(music)
-        libraryRepository.upsertMusic(music)
-        resultMessage(controller.playDirectUrl(music, url, restoreSavedPosition = restoreSavedPosition,
-            fromCache = fromCache, preserveCurrentMediaDuringResolve = true))
+        selectForQueue: Boolean = true, fromCache: Boolean = false): String = submit(trackBudgetManaged = true) {
+        playWithAutoSkip(music, musicResolveSettings.trackAttempts,
+            restoreSavedPosition = restoreSavedPosition, firstDirectUrl = url,
+            selectFirst = selectForQueue, firstFromCache = fromCache)
     }
 
-    suspend fun next(userInitiated: Boolean = true): String = submit {
+    suspend fun next(userInitiated: Boolean = true): String = submit(trackBudgetManaged = true) {
         val target = queue.next(userInitiated) ?: return@submit noNext()
-        val attempts = if (userInitiated) 1 else AutoNextRetryPolicy.MAX_ATTEMPTS
-        var lastError: Throwable? = null
-        repeat(attempts) { attempt ->
-            if (attempt > 0) delay(AutoNextRetryPolicy.delayMs(attempt))
-            try {
-                return@submit play(target, refresh = false, restoreSavedPosition = false)
-            } catch (error: Throwable) {
-                if (error is CancellationException) throw error
-                lastError = error
-                PlaybackDiagnostics.event("queue_retry", "attempt" to attempt, "cause_types" to PlaybackDiagnostics.causeTypes(error))
+        playWithAutoSkip(target, firstAttempts = musicResolveSettings.trackAttempts, restoreSavedPosition = false)
+    }
+
+    suspend fun previous(): String = submit(trackBudgetManaged = true) {
+        val target = queue.previous() ?: return@submit noNext()
+        playWithAutoSkip(target, firstAttempts = musicResolveSettings.trackAttempts, restoreSavedPosition = false)
+    }
+
+    suspend fun playQueueItem(index: Int, restoreSavedPosition: Boolean = true): String = submit(trackBudgetManaged = true) {
+        playWithAutoSkip(
+            queue.select(index) ?: error("队列歌曲不存在"),
+            firstAttempts = musicResolveSettings.trackAttempts,
+            restoreSavedPosition = restoreSavedPosition,
+        )
+    }
+
+    suspend fun playPlaylist(items: List<MusicItem>): String = submit(trackBudgetManaged = true) {
+        val first = queue.replaceAll(items) ?: error("播放列表为空")
+        playWithAutoSkip(first, firstAttempts = musicResolveSettings.trackAttempts, restoreSavedPosition = false)
+    }
+
+    private suspend fun playWithAutoSkip(
+        firstMusic: MusicItem,
+        firstAttempts: Int,
+        refresh: Boolean = false,
+        restoreSavedPosition: Boolean,
+        skipFirst: Boolean = false,
+        firstError: Throwable? = null,
+        firstDirectUrl: String? = null,
+        selectFirst: Boolean = true,
+        firstFromCache: Boolean = false,
+    ): String {
+        val settings = (currentCoroutineContext()[ResolveSettingsContext]?.settings ?: musicResolveSettings.sanitized()).let {
+            if (selectFirst) it else it.copy(autoSkipFailedTracks = false)
+        }
+        val refreshTracks = mutableSetOf<String>()
+        return withContext(ResolveSettingsContext(settings)) {
+            autoSkipRunner.run(queue, firstMusic, settings, firstAttempts, refresh, skipFirst, firstError) { music, forceRefresh ->
+                val key = music.playbackIdentityKey()
+                try {
+                    if (firstDirectUrl != null && key == firstMusic.playbackIdentityKey() && key !in refreshTracks) {
+                        if (selectFirst) select(music)
+                        libraryRepository.upsertMusic(music)
+                        val result = controller.playDirectUrl(music, firstDirectUrl,
+                            restoreSavedPosition = restoreSavedPosition, fromCache = firstFromCache,
+                            preserveCurrentMediaDuringResolve = true)
+                        if (result is PlaybackRequestResult.Played) {
+                            awaitPlaybackStart(player.state, result.request.requestId, settings.playbackStartTimeoutMs)
+                        }
+                        return@run resultMessage(result)
+                    }
+                    play(
+                        music,
+                        refresh = forceRefresh || key in refreshTracks,
+                        restoreSavedPosition = music.playbackIdentityKey() == firstMusic.playbackIdentityKey() && restoreSavedPosition,
+                        resolveSettings = settings,
+                    )
+                } catch (error: PlaybackStartException) {
+                    // long: 地址返回成功但不可播放也算当前歌曲失败，下次必须绕过坏地址/文件缓存重新找源。
+                    refreshTracks += key
+                    (controller.state.value as? PlaybackUiState.Playing)?.let { failed ->
+                        invalidateFailedPlayback(failed, player.state.value.currentUrl)
+                    }
+                    throw error
+                }
             }
         }
-        throw requireNotNull(lastError)
-    }
-
-    suspend fun previous(): String = submit {
-        val target = queue.previous() ?: return@submit noNext()
-        play(target, refresh = false, restoreSavedPosition = false)
-    }
-
-    suspend fun playQueueItem(index: Int, restoreSavedPosition: Boolean = true): String = submit {
-        play(queue.select(index) ?: error("队列歌曲不存在"), false, restoreSavedPosition)
-    }
-
-    suspend fun playPlaylist(items: List<MusicItem>): String = submit {
-        val first = queue.replaceAll(items) ?: error("播放列表为空")
-        play(first, false, false)
     }
 
     private fun noNext(): String {
@@ -238,7 +314,8 @@ class PlaybackSession(context: Context) {
     }
 
     private suspend fun play(music: MusicItem, refresh: Boolean, restoreSavedPosition: Boolean,
-        requestedQuality: Quality = qualityFor(music)): String {
+        requestedQuality: Quality = qualityFor(music),
+        resolveSettings: MusicResolveSettings = musicResolveSettings.sanitized()): String {
         select(music)
         libraryRepository.upsertMusic(music)
         val quality = requestedQuality
@@ -257,6 +334,7 @@ class PlaybackSession(context: Context) {
             }
         }
         if (result is PlaybackRequestResult.Played) {
+            awaitPlaybackStart(player.state, result.request.requestId, resolveSettings.playbackStartTimeoutMs)
             cachePlayedAudio(music, result.resolved.music, result.resolved.url, result.resolved.quality)
         }
         return resultMessage(result)
@@ -271,34 +349,48 @@ class PlaybackSession(context: Context) {
         is PlaybackRequestResult.Ignored -> "已忽略过期播放请求"
     }
 
-    private suspend fun submit(continuingRecovery: Boolean = false, action: suspend () -> String): String {
+    private suspend fun submit(
+        trackBudgetManaged: Boolean = false,
+        action: suspend () -> String,
+    ): String {
         // long: 任务归进程 scope，UI 的 await 被取消不会取消它；真正的换曲/暂停由此处主动撤销旧任务。
         activeRequest?.cancel()
         val request = ++requestSequence
-        val deadline = if (continuingRecovery) playbackDeadlineMs ?: (SystemClock.elapsedRealtime() + MusicResolvePolicy.TOTAL_TIMEOUT_MS)
-            else SystemClock.elapsedRealtime() + MusicResolvePolicy.TOTAL_TIMEOUT_MS
-        playbackDeadlineMs = deadline
+        mediaRecoveryAllowed = true
         val job = scope.async(start = CoroutineStart.LAZY) {
             ready.await()
             val startedAt = SystemClock.elapsedRealtime()
+            val settings = musicResolveSettings.sanitized()
+            val totalBudgetMs = settings.totalBudgetMs
+            val budgetMs = if (trackBudgetManaged && settings.autoSkipFailedTracks) {
+                settings.autoSkipRoundBudgetMs
+            } else totalBudgetMs
+            workDeadlineMs = startedAt + budgetMs
             PlaybackWorkSignals.begin()
             PlaybackDiagnostics.event("resolve_started", "request" to request)
             try {
-                // long: 自动下一曲的多轮重试共用这一次期限，防止三轮各自耗满 60 秒。
-                (withTimeoutOrNull((deadline - SystemClock.elapsedRealtime()).coerceAtLeast(0)) { action() }
-                    ?: throw MusicResolveTimeoutException(MusicResolvePolicy.TOTAL_TIMEOUT_MS)).also {
+                // long: 普通请求共用一次单曲期限；队列自动跳过由每首歌自己的限时器控制。
+                val result = withContext(ResolveSettingsContext(settings)) {
+                    withTimeoutOrNull(budgetMs) { action() }
+                        ?: throw MusicResolveTimeoutException(budgetMs)
+                }
+                result.also {
                     if (request == requestSequence) PlaybackWorkSignals.finish(true)
                     PlaybackDiagnostics.event("resolve_succeeded", "request" to request, "duration_ms" to SystemClock.elapsedRealtime() - startedAt)
                 }
             } catch (error: Throwable) {
                 if (request == requestSequence) {
                     PlaybackWorkSignals.finish(false)
-                    if (error is MusicResolveTimeoutException) {
-                        if (controller.clearCurrentPlayback { request == requestSequence } && request == requestSequence) player.stop()
+                    if (error !is CancellationException) {
+                        mediaRecoveryAllowed = false
+                        controller.markPlaybackFailed(queue.state.value.current, error.message ?: "播放失败")
+                        player.stop()
                     }
                 }
                 logFailure(if (error is CancellationException) "resolve_cancelled" else "resolve_failed", error)
                 throw error
+            } finally {
+                if (request == requestSequence) workDeadlineMs = null
             }
         }
         activeRequest = job
@@ -306,40 +398,42 @@ class PlaybackSession(context: Context) {
         return job.await()
     }
 
+    private suspend fun invalidateFailedPlayback(failed: PlaybackUiState.Playing, url: String?) {
+        if (url != null) resolver.invalidate(failed.music, failed.quality, url, failed.resolverSourceId)
+        currentCoroutineContext().ensureActive()
+        // long: 冷却针对原曲和请求音质，下一首不会继承上一首的失败名单。
+        failed.resolverSourceId?.let { resolverFailures.markFailed(failed.displayMusic, failed.requestedQuality, it) }
+    }
+
     private suspend fun recoverPlaybackError(state: PlayerState) {
         val failed = controller.state.value as? PlaybackUiState.Playing
-        // long: 保留旧媒体解析下一曲时，旧曲的迟到错误不能抢占新请求；URL相同也必须按媒体请求标识区分。
-        if (failed == null || state.playbackErrorRequestId != controller.currentPlaybackRequestId) {
+        if (!mediaRecoveryAllowed || isResolving || failed == null ||
+            state.playbackErrorRequestId != controller.currentPlaybackRequestId) {
             PlaybackDiagnostics.event("stale_media_error_ignored")
             return
         }
-        val music = failed.music
-        val original = failed.displayMusic
-        val requestedQuality = failed.requestedQuality
-        if (music.directPlaybackUrl() != null ||
-            !errorRetries.shouldRetry(original, state.currentUrl, failed.resolverSourceId, requestedQuality)) {
-            PlaybackWorkSignals.finish(false)
-            return
-        }
-        val sequence = requestSequence
-        // long: 旧请求还在写播放历史时先等它收尾，不让恢复取消已成功交给播放器的媒体状态。
-        activeRequest?.join()
-        if (sequence != requestSequence || state.playbackErrorRequestId != controller.currentPlaybackRequestId) return
+        val canRecover = failed.music.directPlaybackUrl() == null && errorRetries.shouldRetry(
+            failed.displayMusic, state.currentUrl, failed.resolverSourceId, failed.requestedQuality,
+            maxAttempts = musicResolveSettings.maxPlaybackRecoveryAttempts,
+        )
         runCatching {
-            submit(continuingRecovery = true) {
-                if (state.currentUrl != null) {
-                    resolver.invalidate(music, failed.quality, state.currentUrl, failed.resolverSourceId)
-                    currentCoroutineContext().ensureActive()
-                    // long: 缓存按实际媒体删除，冷却按原曲+请求音质登记；降级或跨平台后查询仍能命中。
-                    failed.resolverSourceId?.let { resolverFailures.markFailed(original, requestedQuality, it) }
-                }
-                // long: 换源实际媒体用于失效标记；继续按用户队列里的原曲重试，避免插入候选歌曲并改变索引。
-                play(original, refresh = true, restoreSavedPosition = true, requestedQuality = requestedQuality)
+            submit(trackBudgetManaged = true) {
+                invalidateFailedPlayback(failed, state.currentUrl)
+                // long: 直接地址或恢复次数耗尽时跳过当前曲；后续曲与当前曲共用一轮预算和去重名单。
+                playWithAutoSkip(
+                    failed.displayMusic,
+                    firstAttempts = musicResolveSettings.trackAttempts,
+                    refresh = true,
+                    restoreSavedPosition = true,
+                    skipFirst = !canRecover,
+                    firstError = IllegalStateException(state.playbackErrorMessage ?: "播放地址不可用"),
+                )
             }
         }.onSuccess { messages.value = it }.onFailure { logFailure("playback_recovery_failed", it) }
     }
 
     fun cancelPendingPlayback() {
+        mediaRecoveryAllowed = false
         val wasResolving = isResolving
         // long: 同一次暂停可能经过包装播放器和状态回调两次；第二次不能使第一次的清理失效。
         if (wasResolving) ++requestSequence

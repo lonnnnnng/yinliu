@@ -3,6 +3,7 @@ package com.lonnnnnng.musicplayer.source
 import com.lonnnnnng.musicplayer.model.ContentSourcePreferences
 import com.lonnnnnng.musicplayer.model.MusicItem
 import com.lonnnnnng.musicplayer.model.SourceId
+import com.lonnnnnng.musicplayer.resolver.MusicResolveSettings
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.*
 import kotlinx.coroutines.test.runCurrent
@@ -10,6 +11,24 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class SourceRegistryTest {
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun candidateTimeoutAndSearchDepthUseConfiguredValues() = runTest {
+        var requestedLimit = 0
+        var cancelled = false
+        val source = object : SourceSdk {
+            override val source = SourceId("tx")
+            override suspend fun searchMusic(keyword: String, page: Int, limit: Int): SourceSearchResult {
+                requestedLimit = limit
+                try { awaitCancellation() } finally { cancelled = true }
+            }
+        }
+        SourceRegistry(listOf(source), resolveSettingsProvider = {
+            MusicResolveSettings(alternateSearchTimeoutSeconds = 2, alternateSearchResultLimit = 25)
+        }).findAlternatives(song("kw", "original"), listOf(source.source))
+        assertEquals(25, requestedLimit)
+        assertEquals(2_000L, testScheduler.currentTime)
+        assertEquals(true, cancelled)
+    }
     @OptIn(ExperimentalCoroutinesApi::class)
     @Test fun slowCandidatePlatformTimesOutWithoutDiscardingFastResults() = runTest {
         var cancelled=false

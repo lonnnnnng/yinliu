@@ -51,6 +51,7 @@ class Media3PlayerEngine(context: Context) : PlayerEngine {
             }
             mutableState.value = mutableState.value.copy(
                 isPlaying = isPlaying,
+                playbackRequestId = controller?.currentMediaItem?.mediaId,
                 isBuffering = buffering,
                 currentUrl = url,
                 message = message,
@@ -295,6 +296,7 @@ class Media3PlayerEngine(context: Context) : PlayerEngine {
         currentUrl = mediaController.currentMediaItem?.localConfiguration?.uri?.toString() ?: currentUrl
         mutableState.value = mutableState.value.copy(
             isPlaying = mediaController.isPlaying,
+            playbackRequestId = mediaController.currentMediaItem?.mediaId,
             isBuffering = isBuffering,
             currentUrl = currentUrl,
             currentPositionMs = mediaController.currentPosition.coerceAtLeast(0),
@@ -319,6 +321,7 @@ class Media3PlayerEngine(context: Context) : PlayerEngine {
             playbackErrorEventId = nextEventId,
             playbackErrorMessage = message,
             playbackErrorRequestId = mediaController?.currentMediaItem?.mediaId,
+            playbackRequestId = mediaController?.currentMediaItem?.mediaId,
         ).withSettings(currentSettings)
     }
 

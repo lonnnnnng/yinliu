@@ -5,6 +5,7 @@ import com.lonnnnnng.musicplayer.model.ContentSourcePreferences
 import com.lonnnnnng.musicplayer.model.Quality
 import com.lonnnnnng.musicplayer.model.SourceId
 import com.lonnnnnng.musicplayer.playback.PlayMode
+import com.lonnnnnng.musicplayer.resolver.MusicResolveSettings
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -35,6 +36,17 @@ class MusicBackupJsonTest {
                     orderedSourceIds = listOf("mg", "kw", "tx"),
                     enabledSourceIds = setOf("mg", "kw"),
                     defaultSourceId = "mg",
+                ),
+                musicResolveSettings = MusicResolveSettings(
+                    requestsPerSource = 4,
+                    sourceTimeoutSeconds = 12,
+                    retryDelayMilliseconds = 250,
+                    trackAttempts = 4,
+                    totalBudgetSeconds = 90,
+                    autoSkipRoundBudgetSeconds = 600,
+                    failureCooldownMinutes = 15,
+                    maxAlternateCandidates = 8,
+                    autoSkipFailedTracks = false,
                 ),
             ),
             playlists = listOf(

@@ -3,6 +3,7 @@ package com.lonnnnnng.musicplayer.playback
 import com.lonnnnnng.musicplayer.model.MusicItem
 import com.lonnnnnng.musicplayer.model.Quality
 import com.lonnnnnng.musicplayer.model.SourceId
+import com.lonnnnnng.musicplayer.model.playbackIdentityKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -54,6 +55,59 @@ class PlaybackQueueTest {
         assertEquals(PlayMode.REPEAT_ONE, queue.state.value.playMode)
         assertEquals("1", queue.next(userInitiated = false)?.id)
         assertEquals("2", queue.next(userInitiated = true)?.id)
+    }
+
+    @Test
+    fun failedTrackSkipWalksForwardOnceAndStopsAtSequenceEnd() {
+        val queue = PlaybackQueue()
+        queue.replaceAll(listOf(song("1"), song("2"), song("3")), startIndex = 0)
+        val visited = linkedSetOf(song("1").playbackIdentityKey())
+
+        val second = queue.nextAfterFailure(visited)
+        assertEquals("2", second?.id)
+        visited += second!!.playbackIdentityKey()
+        val third = queue.nextAfterFailure(visited)
+        assertEquals("3", third?.id)
+        visited += third!!.playbackIdentityKey()
+
+        assertNull(queue.nextAfterFailure(visited))
+    }
+
+    @Test
+    fun failedTrackSkipLeavesRepeatOneAndDoesNotRetryFailedSong() {
+        val queue = PlaybackQueue()
+        queue.replaceAll(listOf(song("1"), song("2")), startIndex = 0)
+        queue.setPlayMode(PlayMode.REPEAT_ONE)
+
+        assertEquals("2", queue.nextAfterFailure(setOf(song("1").playbackIdentityKey()))?.id)
+        assertNull(queue.nextAfterFailure(setOf(song("1").playbackIdentityKey(), song("2").playbackIdentityKey())))
+    }
+
+    @Test
+    fun failedTrackSkipWrapsRepeatAllButVisitsEachItemOnlyOnce() {
+        val queue = PlaybackQueue()
+        queue.replaceAll(listOf(song("1"), song("2"), song("3")), startIndex = 2)
+        queue.setPlayMode(PlayMode.REPEAT_ALL)
+        val visited = linkedSetOf(song("3").playbackIdentityKey())
+
+        assertEquals("1", queue.nextAfterFailure(visited)?.id)
+        visited += song("1").playbackIdentityKey()
+        assertEquals("2", queue.nextAfterFailure(visited)?.id)
+        visited += song("2").playbackIdentityKey()
+        assertNull(queue.nextAfterFailure(visited))
+    }
+
+    @Test
+    fun failedTrackSkipShuffleSelectsOnlyUnvisitedItems() {
+        val queue = PlaybackQueue(randomIndex = { 0 })
+        queue.replaceAll(listOf(song("1"), song("2"), song("3")), startIndex = 0)
+        queue.setPlayMode(PlayMode.SHUFFLE)
+        val visited = linkedSetOf(song("1").playbackIdentityKey())
+
+        val next = queue.nextAfterFailure(visited)
+        assertEquals("2", next?.id)
+        visited += requireNotNull(next).playbackIdentityKey()
+        assertEquals("3", queue.nextAfterFailure(visited)?.id)
     }
 
     @Test

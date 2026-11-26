@@ -82,6 +82,8 @@
 
 ## 构建
 
+播放解析与失败跳过的参数、默认值和预算边界见 [解析重试与自动跳歌](docs/解析重试与自动跳歌.md)。设置入口为“设置 → 播放设置 → 解析与失败处理”，高级参数可以展开，修改后统一保存。
+
 ```bash
 ANDROID_HOME=/Users/long/Library/Android/sdk \
 JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home" \

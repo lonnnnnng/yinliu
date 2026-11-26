@@ -33,6 +33,7 @@ class EnabledUserApiMusicResolver(
     private val totalTimeoutMs: Long = MusicResolvePolicy.TOTAL_TIMEOUT_MS,
     private val sourceAttemptTimeoutMs: Long = MusicResolvePolicy.SOURCE_ATTEMPT_TIMEOUT_MS,
     private val maxToggleCandidates: Int = 5,
+    private val settingsProvider: (() -> MusicResolveSettings)? = null,
 ) : MusicResolver {
     init { require(totalTimeoutMs > 0 && sourceAttemptTimeoutMs > 0 && maxToggleCandidates > 0) }
 
@@ -42,10 +43,12 @@ class EnabledUserApiMusicResolver(
         refresh: Boolean,
         allowToggleSource: Boolean,
     ): ResolvedMusicUrl {
+        val settings = currentCoroutineContext()[ResolveSettingsContext]?.settings ?: settingsProvider?.invoke()?.sanitized()
         // long: 总期限包含读取源、初始化、源内重试、跨平台搜索及候选解析，不能每换一个源重新计时。
-        return withTimeoutOrNull(totalTimeoutMs) {
-            resolveWithinBudget(music, preferredQuality, refresh, allowToggleSource)
-        } ?: throw MusicResolveTimeoutException(totalTimeoutMs)
+        val timeoutMs = settings?.totalBudgetMs ?: totalTimeoutMs
+        return withTimeoutOrNull(timeoutMs) {
+            resolveWithinBudget(music, preferredQuality, refresh, allowToggleSource, settings)
+        } ?: throw MusicResolveTimeoutException(timeoutMs)
     }
 
     private suspend fun resolveWithinBudget(
@@ -53,6 +56,7 @@ class EnabledUserApiMusicResolver(
         preferredQuality: Quality,
         refresh: Boolean,
         allowToggleSource: Boolean,
+        settings: MusicResolveSettings?,
     ): ResolvedMusicUrl {
         val orderedApis = orderedEnabledApis()
         val skippedIds = skippedUserApiIdsProvider(music, preferredQuality)
@@ -62,14 +66,19 @@ class EnabledUserApiMusicResolver(
             error("这首歌的启用解析源都在失败冷却期内，请冷却结束后重试")
         }
         var firstError: Throwable? = null
+        val sourceTimeoutMs = settings?.sourceTimeoutMs ?: sourceAttemptTimeoutMs
+        val requestsPerApi = settings?.requestsPerSource?.minus(1) ?: maxRetries
+        val requestRetryDelayMs = settings?.retryDelayMs ?: retryDelayMs
+        val requestDeadlineMs = settings?.requestTimeoutMs ?: requestTimeoutMs
+        val alternateCandidateLimit = settings?.maxAlternateCandidates ?: maxToggleCandidates
         suspend fun attempt(api: SavedUserApi, target: MusicItem, toggled: Boolean): ResolvedMusicUrl? {
             currentCoroutineContext().ensureActive()
             if (!supports(api.capabilities, target.source)) return null
             return try {
-                withTimeoutOrNull(sourceAttemptTimeoutMs) {
-                    resolveWithApi(api, target, preferredQuality, refresh)
+                withTimeoutOrNull(sourceTimeoutMs) {
+                    resolveWithApi(api, target, preferredQuality, refresh, requestsPerApi, requestRetryDelayMs, requestDeadlineMs)
                 }?.copy(toggled = toggled)
-                    ?: throw IllegalStateException("单个音源尝试超过 ${sourceAttemptTimeoutMs}ms")
+                    ?: throw IllegalStateException("单个音源尝试超过 ${sourceTimeoutMs}ms")
             } catch (error: Throwable) {
                 if (error is CancellationException) throw error
                 if (firstError == null) firstError = error
@@ -80,7 +89,7 @@ class EnabledUserApiMusicResolver(
 
         // long: 先保留原曲身份遍历所有 JS 源，避免默认源先找到翻唱或不同版本，遮蔽其他源可用的原曲。
         for (api in apis) attempt(api, music, false)?.let { return it }
-        if (allowToggleSource) {
+        if (allowToggleSource && settings?.allowCrossPlatform != false) {
             val enabledTargets = toggleTargetSourcesProvider?.invoke()?.toSet()
             val targets = apis.flatMap { it.capabilities }
                 .filter { "musicUrl" in it.actions }
@@ -94,7 +103,7 @@ class EnabledUserApiMusicResolver(
                 for (candidate in ToggleSourceMatcher.rank(music, candidates)
                     .filter { it.source in targets }
                     .distinctBy { it.playbackIdentityKey() }
-                    .take(maxToggleCandidates)) {
+                    .take(alternateCandidateLimit)) {
                     for (api in apis) attempt(api, candidate, true)?.let { return it }
                 }
             }
@@ -111,25 +120,36 @@ class EnabledUserApiMusicResolver(
         music: MusicItem,
         preferredQuality: Quality,
         refresh: Boolean,
+        maxRetries: Int,
+        retryDelayMs: Long,
+        requestTimeoutMs: Long,
     ): ResolvedMusicUrl {
         val capabilities = currentCapabilitiesProvider()
         val useCurrent = savedApi.script.id == currentApiIdProvider() && capabilities.isNotEmpty() &&
             currentRuntime.isReadyForRequests
         if (useCurrent) {
-            return singleResolver(currentRuntime, capabilities).resolve(music, preferredQuality, refresh, false)
+            return singleResolver(currentRuntime, capabilities, maxRetries, retryDelayMs, requestTimeoutMs)
+                .resolve(music, preferredQuality, refresh, false)
                 .copy(resolverSourceId = savedApi.script.id)
         }
         val runtime = runtimeFactory()
         return try {
             val loaded = runtime.load(savedApi.script)
-            singleResolver(runtime, loaded.capabilities).resolve(music, preferredQuality, refresh, false)
+            singleResolver(runtime, loaded.capabilities, maxRetries, retryDelayMs, requestTimeoutMs)
+                .resolve(music, preferredQuality, refresh, false)
                 .copy(resolverSourceId = savedApi.script.id)
         } finally {
             runtime.destroy()
         }
     }
 
-    private fun singleResolver(runtime: UserApiRuntime, capabilities: List<UserApiCapability>) = UserApiMusicResolver(
+    private fun singleResolver(
+        runtime: UserApiRuntime,
+        capabilities: List<UserApiCapability>,
+        maxRetries: Int,
+        retryDelayMs: Long,
+        requestTimeoutMs: Long,
+    ) = UserApiMusicResolver(
         runtime = runtime,
         capabilitiesProvider = { capabilities },
         urlCacheStore = urlCacheStore,

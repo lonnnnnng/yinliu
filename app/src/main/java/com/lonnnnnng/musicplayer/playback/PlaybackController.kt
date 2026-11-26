@@ -103,6 +103,13 @@ class PlaybackController(
         }
     }
 
+    suspend fun markPlaybackFailed(music: MusicItem?, message: String) = mutex.withLock {
+        // long: 队列全部失败后保留最后一首和原因，但撤销媒体请求身份，迟到错误不能再启动恢复。
+        activeRequestId = null
+        currentMusic = null
+        mutableState.value = PlaybackUiState.Error(music, message)
+    }
+
     suspend fun resolveAndPlay(
         music: MusicItem,
         preferredQuality: Quality,

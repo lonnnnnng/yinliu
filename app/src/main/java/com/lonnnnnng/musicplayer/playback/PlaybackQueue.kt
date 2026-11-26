@@ -139,6 +139,30 @@ class PlaybackQueue(
         return mutableState.value.current
     }
 
+    fun nextAfterFailure(visitedMusicKeys: Set<String>): MusicItem? {
+        val currentState = mutableState.value
+        if (currentState.items.isEmpty() || currentState.currentIndex == -1) return null
+
+        val remainingIndices = when (currentState.playMode) {
+            PlayMode.SHUFFLE -> currentState.items.indices.filter { index ->
+                currentState.items[index].playbackIdentityKey() !in visitedMusicKeys
+            }
+            PlayMode.REPEAT_ALL -> (currentState.currentIndex + 1..currentState.items.lastIndex)
+                .toList() + (0..currentState.currentIndex).toList()
+            // long: 单曲循环只在歌曲成功播放后重播；解析失败时应跳到队列后续歌曲避免卡死。
+            PlayMode.SEQUENCE, PlayMode.REPEAT_ONE -> (currentState.currentIndex + 1..currentState.items.lastIndex).toList()
+        }.filter { index -> currentState.items[index].playbackIdentityKey() !in visitedMusicKeys }
+        if (remainingIndices.isEmpty()) return null
+
+        val index = if (currentState.playMode == PlayMode.SHUFFLE) {
+            remainingIndices[randomIndex(remainingIndices.size).coerceIn(0, remainingIndices.lastIndex)]
+        } else {
+            remainingIndices.first()
+        }
+        mutableState.value = currentState.copy(currentIndex = index)
+        return mutableState.value.current
+    }
+
     fun previous(): MusicItem? {
         val currentState = mutableState.value
         if (currentState.items.isEmpty() || currentState.currentIndex == -1) return null

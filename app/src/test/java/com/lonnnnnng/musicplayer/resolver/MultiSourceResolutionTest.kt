@@ -50,6 +50,98 @@ class MultiSourceResolutionTest {
         assertTrue(backup.destroyed)
     }
 
+    @Test fun configuredRequestsPerSourceIncludesTheFirstRequest() = runTest {
+        val a = api("a")
+        var requests = 0
+        val current = Runtime(a, {
+            requests++
+            if (requests < 3) error("temporary failure") else "https://test/configured-retry"
+        })
+        val resolver = EnabledUserApiMusicResolver(
+            currentRuntime = current,
+            currentApiIdProvider = { "a" },
+            currentCapabilitiesProvider = { a.capabilities },
+            enabledUserApisProvider = { listOf(a) },
+            settingsProvider = {
+                MusicResolveSettings(requestsPerSource = 3, retryDelayMilliseconds = 0)
+            },
+        )
+
+        val result = resolver.resolve(music(), Quality.K320)
+
+        assertEquals("https://test/configured-retry", result.url)
+        assertEquals(3, requests)
+    }
+
+    @Test fun configuredSourceTimeoutStopsAStalledSource() = runTest {
+        val a = api("a")
+        val resolver = EnabledUserApiMusicResolver(
+            currentRuntime = Runtime(a, { delay(6_000); "https://test/too-late" }),
+            currentApiIdProvider = { "a" },
+            currentCapabilitiesProvider = { a.capabilities },
+            enabledUserApisProvider = { listOf(a) },
+            settingsProvider = {
+                MusicResolveSettings(sourceTimeoutSeconds = 3, totalBudgetSeconds = 10)
+            },
+        )
+
+        val error = runCatching { resolver.resolve(music(), Quality.K320) }.exceptionOrNull()
+
+        assertTrue(error != null)
+        assertEquals(3_000L, testScheduler.currentTime)
+    }
+
+    @Test fun requestTimeoutCanRetryWithinLongerSourceBudget() = runTest {
+        val a = api("a")
+        var calls = 0
+        val current = Runtime(a, {
+            calls++
+            if (calls == 1) awaitCancellation()
+            "https://test/request-retry"
+        })
+        val resolver = EnabledUserApiMusicResolver(current, { "a" }, { a.capabilities }, { listOf(a) },
+            settingsProvider = { MusicResolveSettings(requestTimeoutSeconds = 1, sourceTimeoutSeconds = 5,
+                requestsPerSource = 2, retryDelayMilliseconds = 250) })
+        assertEquals("https://test/request-retry", resolver.resolve(music(), Quality.K320).url)
+        assertEquals(2, calls)
+        assertEquals(1_250L, testScheduler.currentTime)
+    }
+
+    @Test fun disablingCrossPlatformPreventsCandidateSearch() = runTest {
+        val a = api("a")
+        var searched = false
+        val resolver = EnabledUserApiMusicResolver(Runtime(a, { error("no original") }),
+            { "a" }, { a.capabilities }, { listOf(a) },
+            alternateMusicCandidateProvider = AlternateMusicCandidateProvider { _, _ ->
+                searched = true
+                listOf(music("tx"))
+            }, settingsProvider = { MusicResolveSettings(allowCrossPlatform = false, requestsPerSource = 1) })
+        assertTrue(runCatching { resolver.resolve(music(), Quality.K320, allowToggleSource = true) }.isFailure)
+        assertFalse(searched)
+    }
+
+    @Test fun configuredAlternateCandidateLimitCapsCrossPlatformRotation() = runTest {
+        val a = api("a")
+        val attemptedSources = mutableListOf<String>()
+        val resolver = EnabledUserApiMusicResolver(
+            currentRuntime = Runtime(a, { attemptedSources += it.source; error("failed") }),
+            currentApiIdProvider = { "a" },
+            currentCapabilitiesProvider = { a.capabilities },
+            enabledUserApisProvider = { listOf(a) },
+            alternateMusicCandidateProvider = AlternateMusicCandidateProvider { _, _ ->
+                (1..4).map { index -> music("tx").copy(id = "candidate-$index") }
+            },
+            toggleTargetSourcesProvider = { listOf(SourceId("tx")) },
+            settingsProvider = {
+                MusicResolveSettings(requestsPerSource = 1, maxAlternateCandidates = 2, retryDelayMilliseconds = 0)
+            },
+        )
+
+        runCatching { resolver.resolve(music(), Quality.K320, allowToggleSource = true) }
+
+        assertEquals(listOf("kw", "tx", "tx"), attemptedSources)
+    }
+
     @Test fun candidatesOnlyAfterAllOriginalApisAndVisitEverySupportingApi() = runTest {
         val events = mutableListOf<String>()
         val a = api("a"); val b = api("b")
@@ -85,6 +177,22 @@ class MultiSourceResolutionTest {
         assertTrue(runCatching { r.resolve(music(), Quality.K320, allowToggleSource = true) }.exceptionOrNull() is MusicResolveTimeoutException)
         assertEquals(100L,testScheduler.currentTime)
         assertTrue(searchCancelled)
+    }
+
+    @Test fun configuredTotalBudgetBoundsEverySourceAndSearchPhase() = runTest {
+        val a = api("a")
+        val resolver = EnabledUserApiMusicResolver(
+            currentRuntime = Runtime(a, { awaitCancellation() }),
+            currentApiIdProvider = { "a" },
+            currentCapabilitiesProvider = { a.capabilities },
+            enabledUserApisProvider = { listOf(a) },
+            settingsProvider = { MusicResolveSettings(totalBudgetSeconds = 10) },
+        )
+
+        val error = runCatching { resolver.resolve(music(), Quality.K320) }.exceptionOrNull()
+
+        assertTrue(error is MusicResolveTimeoutException)
+        assertEquals(10_000L, testScheduler.currentTime)
     }
 
     @Test fun totalDeadlineStopsBeforeLaterApisAndCallerCancellationIsNotFallback() = runTest {

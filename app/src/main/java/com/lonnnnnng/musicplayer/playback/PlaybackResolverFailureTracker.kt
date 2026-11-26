@@ -9,6 +9,7 @@ class PlaybackResolverFailureTracker(
     private val maxEntries: Int = 50,
     private val cooldownMs: Long = MusicResolvePolicy.FAILURE_COOLDOWN_MS,
     private val nowProvider: () -> Long = { System.nanoTime() / 1_000_000 },
+    private val cooldownMsProvider: (() -> Long)? = null,
 ) {
     private val failures = linkedMapOf<Key, MutableMap<String, Long>>()
 
@@ -23,7 +24,7 @@ class PlaybackResolverFailureTracker(
         pruneExpired()
         val key = music.failureKey(quality)
         val failedSources = failures.remove(key) ?: linkedMapOf()
-        failedSources[resolverSourceId] = nowProvider() + cooldownMs
+        failedSources[resolverSourceId] = nowProvider() + (cooldownMsProvider?.invoke() ?: cooldownMs).coerceAtLeast(1L)
         failures[key] = failedSources
         while (failures.size > maxEntries) {
             failures.remove(failures.keys.first())

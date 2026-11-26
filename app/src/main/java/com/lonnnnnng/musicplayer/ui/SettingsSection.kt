@@ -11,6 +11,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.Switch
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -48,6 +50,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -59,6 +62,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.lonnnnnng.musicplayer.playback.PlaybackSettings
+import com.lonnnnnng.musicplayer.resolver.MusicResolveSettings
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -80,7 +84,9 @@ fun SettingsSection(
     sleepTimerText: String,
     onSleepTimerTextChange: (String) -> Unit,
     currentPlaybackSettings: PlaybackSettings,
+    currentMusicResolveSettings: MusicResolveSettings,
     onSavePlaybackSettings: (PlaybackSettings, String) -> Unit,
+    onSaveMusicResolveSettings: (MusicResolveSettings, String) -> Unit,
     onCyclePlayMode: () -> Unit,
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
@@ -107,6 +113,10 @@ fun SettingsSection(
             parsedSleepTimer = parsedSleepTimer,
             onSavePlaybackSettings = onSavePlaybackSettings,
         )
+        MusicResolveSettingsPanel(
+            currentSettings = currentMusicResolveSettings,
+            onSaveSettings = onSaveMusicResolveSettings,
+        )
         SystemPanel(
             currentPlaybackSettings = currentPlaybackSettings,
             onSavePlaybackSettings = onSavePlaybackSettings,
@@ -116,6 +126,143 @@ fun SettingsSection(
             onExportBackup = onExportBackup,
             onImportBackup = onImportBackup,
         )
+    }
+}
+
+private data class ResolveNumberOption(
+    val title: String,
+    val hint: String,
+    val range: IntRange,
+    val unit: String,
+    val group: String,
+    val read: (MusicResolveSettings) -> Int,
+    val update: (MusicResolveSettings, Int) -> MusicResolveSettings,
+)
+
+private val resolveNumberOptions = listOf(
+    ResolveNumberOption("单曲总预算", "含所有源、同曲重试和播放启动", 10..300, "秒", "等待预算",
+        { it.totalBudgetSeconds }, { settings, value -> settings.copy(totalBudgetSeconds = value) }),
+    ResolveNumberOption("连续跳歌总预算", "含当前曲；达到上限就停止本轮", 10..1800, "秒", "等待预算",
+        { it.autoSkipRoundBudgetSeconds }, { settings, value -> settings.copy(autoSkipRoundBudgetSeconds = value) }),
+    ResolveNumberOption("每轮最多尝试歌曲", "包含当前曲，每首只进入一次", 1..100, "首", "等待预算",
+        { it.maxAutoSkipTracks }, { settings, value -> settings.copy(maxAutoSkipTracks = value) }),
+    ResolveNumberOption("每源请求次数", "每首原曲或候选曲，含首次 URL 请求", 1..5, "次", "源内请求",
+        { it.requestsPerSource }, { settings, value -> settings.copy(requestsPerSource = value) }),
+    ResolveNumberOption("单次 URL 请求超时", "脚本一次 musicUrl 请求的等待上限", 1..60, "秒", "源内请求",
+        { it.requestTimeoutSeconds }, { settings, value -> settings.copy(requestTimeoutSeconds = value) }),
+    ResolveNumberOption("单源尝试上限", "脚本加载、请求与重试间隔共用", 3..60, "秒", "源内请求",
+        { it.sourceTimeoutSeconds }, { settings, value -> settings.copy(sourceTimeoutSeconds = value) }),
+    ResolveNumberOption("同源重试间隔", "限流响应时等待两倍间隔", 0..5000, "毫秒", "源内请求",
+        { it.retryDelayMilliseconds }, { settings, value -> settings.copy(retryDelayMilliseconds = value) }),
+    ResolveNumberOption("同曲尝试次数", "含首次，多轮共用单曲总预算", 1..5, "次", "源内请求",
+        { it.trackAttempts }, { settings, value -> settings.copy(trackAttempts = value) }),
+    ResolveNumberOption("同曲重试间隔", "第二轮等 1 倍，此后等 3 倍间隔", 0..5000, "毫秒", "源内请求",
+        { it.trackRetryDelayMilliseconds }, { settings, value -> settings.copy(trackRetryDelayMilliseconds = value) }),
+    ResolveNumberOption("候选搜索超时", "各音乐平台并行搜索的等待上限", 1..30, "秒", "跨平台候选",
+        { it.alternateSearchTimeoutSeconds }, { settings, value -> settings.copy(alternateSearchTimeoutSeconds = value) }),
+    ResolveNumberOption("每平台搜索数量", "参与匹配的搜索结果数", 1..50, "首", "跨平台候选",
+        { it.alternateSearchResultLimit }, { settings, value -> settings.copy(alternateSearchResultLimit = value) }),
+    ResolveNumberOption("候选解析上限", "匹配后最多解析的候选歌曲数", 1..20, "首", "跨平台候选",
+        { it.maxAlternateCandidates }, { settings, value -> settings.copy(maxAlternateCandidates = value) }),
+    ResolveNumberOption("播放启动超时", "有地址但未真正开始播放时换源", 3..60, "秒", "播放恢复",
+        { it.playbackStartTimeoutSeconds }, { settings, value -> settings.copy(playbackStartTimeoutSeconds = value) }),
+    ResolveNumberOption("播放中断恢复次数", "每首在冷却期内的上限，0 为不恢复", 0..10, "次", "播放恢复",
+        { it.maxPlaybackRecoveryAttempts }, { settings, value -> settings.copy(maxPlaybackRecoveryAttempts = value) }),
+    ResolveNumberOption("失败源冷却", "坏地址所属源对当前曲暂时跳过", 1..120, "分", "播放恢复",
+        { it.failureCooldownMinutes }, { settings, value -> settings.copy(failureCooldownMinutes = value) }),
+)
+
+@Composable
+private fun MusicResolveSettingsPanel(
+    currentSettings: MusicResolveSettings,
+    onSaveSettings: (MusicResolveSettings, String) -> Unit,
+) {
+    var values by rememberSaveable(currentSettings) {
+        mutableStateOf(resolveNumberOptions.map { it.read(currentSettings).toString() })
+    }
+    var autoSkip by rememberSaveable(currentSettings) { mutableStateOf(currentSettings.autoSkipFailedTracks) }
+    var crossPlatform by rememberSaveable(currentSettings) { mutableStateOf(currentSettings.allowCrossPlatform) }
+    var advanced by rememberSaveable { mutableStateOf(false) }
+    val valid = resolveNumberOptions.indices.all { index -> values[index].toIntOrNull()?.let { it in resolveNumberOptions[index].range } == true }
+    var draft = currentSettings.copy(autoSkipFailedTracks = autoSkip, allowCrossPlatform = crossPlatform)
+    resolveNumberOptions.forEachIndexed { index, field ->
+        values[index].toIntOrNull()?.let { draft = field.update(draft, it) }
+    }
+
+    SectionPanel(title = "解析与失败处理", subtitle = "修改后统一保存，从下一次播放请求生效") {
+        SettingActionRow(
+            title = "失败后自动尝试下一首",
+            subtitle = "依播放模式轮转；暂停或切歌会取消旧任务",
+            value = if (autoSkip) "开启" else "关闭",
+            checked = autoSkip,
+            icon = Icons.Filled.GraphicEq,
+            onClick = { autoSkip = !autoSkip },
+        )
+        Text(
+            text = if (valid) {
+                val single = if (autoSkip) minOf(draft.totalBudgetSeconds, draft.autoSkipRoundBudgetSeconds) else draft.totalBudgetSeconds
+                val round = if (autoSkip) minOf(draft.autoSkipRoundBudgetSeconds, single * draft.maxAutoSkipTracks) else single
+                "最长等待：单曲 $single 秒，本轮 $round 秒。次数是上限，成功即停止重试。"
+            } else "请输入各项允许范围内的整数。",
+            style = MusicAppTextStyles.CompactSubtitle,
+            color = if (valid) SettingsMuted else MaterialTheme.colorScheme.error,
+        )
+        resolveNumberOptions.forEachIndexed { index, field ->
+            if (field.group == "等待预算" || advanced) {
+                if (index == 0 || field.group != resolveNumberOptions[index - 1].group) {
+                    Text(field.group, style = MusicAppTextStyles.CompactTitle, color = SettingsInk,
+                        modifier = Modifier.padding(top = 16.dp))
+                }
+                val fieldValid = values[index].toIntOrNull()?.let { it in field.range } == true
+                PlaybackInputRow(
+                    title = field.title,
+                    subtitle = "${field.range.first}–${field.range.last} ${field.unit} · ${field.hint}",
+                    value = values[index],
+                    onValueChange = { text -> values = values.toMutableList().also { it[index] = text.take(8) } },
+                    suffix = field.unit,
+                    icon = Icons.Filled.Tune,
+                    keyboardType = KeyboardType.Number,
+                    valid = fieldValid,
+                )
+                SettingsDivider(startIndent = 48.dp)
+            }
+        }
+        if (advanced) {
+            SettingActionRow(
+                title = "允许跨音乐平台找歌",
+                subtitle = "原曲的所有启用 JS 源都失败后，才寻找其他平台候选",
+                value = if (crossPlatform) "开启" else "关闭",
+                checked = crossPlatform,
+                icon = Icons.Filled.GraphicEq,
+                onClick = { crossPlatform = !crossPlatform },
+            )
+        }
+        OutlinedButton(onClick = { advanced = !advanced }, shape = MusicAppShapes.Pill,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+            Text(if (advanced) "收起高级解析参数" else "展开高级解析参数")
+        }
+        Button(
+            onClick = { onSaveSettings(draft, "保存解析设置失败") },
+            enabled = valid,
+            shape = MusicAppShapes.Pill,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MusicAppColors.PrimarySoft,
+                contentColor = SettingsAccentDark,
+                disabledContainerColor = MusicAppColors.SurfaceSoft,
+                disabledContentColor = SettingsMuted,
+            ),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        ) { Text(if (valid) "保存解析设置" else "检查输入数值") }
+        OutlinedButton(
+            onClick = {
+                val defaults = MusicResolveSettings()
+                values = resolveNumberOptions.map { it.read(defaults).toString() }
+                autoSkip = defaults.autoSkipFailedTracks
+                crossPlatform = defaults.allowCrossPlatform
+            },
+            shape = MusicAppShapes.Pill,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        ) { Text("恢复默认值（保存后生效）") }
     }
 }
 
@@ -243,13 +390,11 @@ private fun PlaybackInputRow(
                 text = title,
                 color = SettingsInk,
                 style = MusicAppTextStyles.CompactTitle,
-                maxLines = 2,
             )
             Text(
                 text = subtitle,
                 color = SettingsMuted,
                 style = MusicAppTextStyles.CompactSubtitle,
-                maxLines = 2,
             )
         }
         CompactNumberField(
@@ -258,12 +403,14 @@ private fun PlaybackInputRow(
             suffix = suffix,
             keyboardType = keyboardType,
             valid = valid,
+            label = title,
         )
     }
 }
 
 @Composable
 private fun CompactNumberField(
+    label: String,
     value: String,
     onValueChange: (String) -> Unit,
     suffix: String,
@@ -295,7 +442,7 @@ private fun CompactNumberField(
                     lineHeight = MusicAppTextStyles.CompactTitle.lineHeight,
                     textAlign = TextAlign.End,
                 ),
-                modifier = Modifier.width(64.dp),
+                modifier = Modifier.width(64.dp).semantics { contentDescription = label },
                 decorationBox = { innerTextField ->
                     Box(contentAlignment = Alignment.CenterEnd) {
                         if (value.isBlank()) {

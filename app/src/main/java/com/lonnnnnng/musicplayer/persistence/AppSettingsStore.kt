@@ -15,6 +15,7 @@ import com.lonnnnnng.musicplayer.model.ContentSourcePreferences
 import com.lonnnnnng.musicplayer.model.Quality
 import com.lonnnnnng.musicplayer.playback.PlayMode
 import com.lonnnnnng.musicplayer.playback.PlaybackSettings
+import com.lonnnnnng.musicplayer.resolver.MusicResolveSettings
 import java.io.IOException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -43,6 +44,7 @@ data class AppSettings(
     val language: String = "system",
     val theme: String = "system",
     val contentSourcePreferences: ContentSourcePreferences = ContentSourcePreferences(),
+    val musicResolveSettings: MusicResolveSettings = MusicResolveSettings(),
 ) {
     fun toPlaybackSettings(): PlaybackSettings {
         return PlaybackSettings(
@@ -104,6 +106,24 @@ class AppSettingsStore(
             preferences[contentSourceOrderKey] = contentSourcePreferences.orderedSourceIds.joinToString(",")
             preferences[contentSourceEnabledKey] = contentSourcePreferences.enabledSourceIds.joinToString(",")
             preferences[contentSourceDefaultKey] = contentSourcePreferences.defaultSourceId
+            val musicResolveSettings = settings.musicResolveSettings.sanitized()
+            preferences[resolveRequestsPerSourceKey] = musicResolveSettings.requestsPerSource
+            preferences[resolveMaxPlaybackRecoveryAttemptsKey] = musicResolveSettings.maxPlaybackRecoveryAttempts
+            preferences[resolveAlternateSearchResultLimitKey] = musicResolveSettings.alternateSearchResultLimit
+            preferences[resolvePlaybackStartTimeoutSecondsKey] = musicResolveSettings.playbackStartTimeoutSeconds
+            preferences[resolveMaxAutoSkipTracksKey] = musicResolveSettings.maxAutoSkipTracks
+            preferences[resolveAllowCrossPlatformKey] = musicResolveSettings.allowCrossPlatform
+            preferences[resolveAlternateSearchTimeoutSecondsKey] = musicResolveSettings.alternateSearchTimeoutSeconds
+            preferences[resolveTrackRetryDelayMillisecondsKey] = musicResolveSettings.trackRetryDelayMilliseconds
+            preferences[resolveRequestTimeoutSecondsKey] = musicResolveSettings.requestTimeoutSeconds
+            preferences[resolveSourceTimeoutSecondsKey] = musicResolveSettings.sourceTimeoutSeconds
+            preferences[resolveRetryDelayMillisecondsKey] = musicResolveSettings.retryDelayMilliseconds
+            preferences[resolveTrackAttemptsKey] = musicResolveSettings.trackAttempts
+            preferences[resolveTotalBudgetSecondsKey] = musicResolveSettings.totalBudgetSeconds
+            preferences[resolveAutoSkipRoundBudgetSecondsKey] = musicResolveSettings.autoSkipRoundBudgetSeconds
+            preferences[resolveFailureCooldownMinutesKey] = musicResolveSettings.failureCooldownMinutes
+            preferences[resolveMaxAlternateCandidatesKey] = musicResolveSettings.maxAlternateCandidates
+            preferences[resolveAutoSkipFailedTracksKey] = musicResolveSettings.autoSkipFailedTracks
         }
     }
 
@@ -135,6 +155,29 @@ class AppSettingsStore(
             preferences[showNotificationArtworkKey] = sanitized.showNotificationArtwork
             preferences[fadePlaybackKey] = sanitized.fadePlayback
             preferences[sleepTimerMinutesKey] = sanitized.sleepTimerMinutes
+        }
+    }
+
+    suspend fun updateMusicResolveSettings(settings: MusicResolveSettings) {
+        val sanitized = settings.sanitized()
+        dataStore.edit { preferences ->
+            preferences[resolveRequestsPerSourceKey] = sanitized.requestsPerSource
+            preferences[resolveMaxPlaybackRecoveryAttemptsKey] = sanitized.maxPlaybackRecoveryAttempts
+            preferences[resolveAlternateSearchResultLimitKey] = sanitized.alternateSearchResultLimit
+            preferences[resolvePlaybackStartTimeoutSecondsKey] = sanitized.playbackStartTimeoutSeconds
+            preferences[resolveMaxAutoSkipTracksKey] = sanitized.maxAutoSkipTracks
+            preferences[resolveAllowCrossPlatformKey] = sanitized.allowCrossPlatform
+            preferences[resolveAlternateSearchTimeoutSecondsKey] = sanitized.alternateSearchTimeoutSeconds
+            preferences[resolveTrackRetryDelayMillisecondsKey] = sanitized.trackRetryDelayMilliseconds
+            preferences[resolveRequestTimeoutSecondsKey] = sanitized.requestTimeoutSeconds
+            preferences[resolveSourceTimeoutSecondsKey] = sanitized.sourceTimeoutSeconds
+            preferences[resolveRetryDelayMillisecondsKey] = sanitized.retryDelayMilliseconds
+            preferences[resolveTrackAttemptsKey] = sanitized.trackAttempts
+            preferences[resolveTotalBudgetSecondsKey] = sanitized.totalBudgetSeconds
+            preferences[resolveAutoSkipRoundBudgetSecondsKey] = sanitized.autoSkipRoundBudgetSeconds
+            preferences[resolveFailureCooldownMinutesKey] = sanitized.failureCooldownMinutes
+            preferences[resolveMaxAlternateCandidatesKey] = sanitized.maxAlternateCandidates
+            preferences[resolveAutoSkipFailedTracksKey] = sanitized.autoSkipFailedTracks
         }
     }
 
@@ -202,6 +245,25 @@ class AppSettingsStore(
                     ?.takeIf { it.isNotBlank() }
                     ?: defaults.contentSourcePreferences.defaultSourceId,
             ).sanitized(),
+            musicResolveSettings = MusicResolveSettings(
+                maxPlaybackRecoveryAttempts = preferences[resolveMaxPlaybackRecoveryAttemptsKey] ?: defaults.musicResolveSettings.maxPlaybackRecoveryAttempts,
+                alternateSearchResultLimit = preferences[resolveAlternateSearchResultLimitKey] ?: defaults.musicResolveSettings.alternateSearchResultLimit,
+                playbackStartTimeoutSeconds = preferences[resolvePlaybackStartTimeoutSecondsKey] ?: defaults.musicResolveSettings.playbackStartTimeoutSeconds,
+                maxAutoSkipTracks = preferences[resolveMaxAutoSkipTracksKey] ?: defaults.musicResolveSettings.maxAutoSkipTracks,
+                allowCrossPlatform = preferences[resolveAllowCrossPlatformKey] ?: defaults.musicResolveSettings.allowCrossPlatform,
+                alternateSearchTimeoutSeconds = preferences[resolveAlternateSearchTimeoutSecondsKey] ?: defaults.musicResolveSettings.alternateSearchTimeoutSeconds,
+                trackRetryDelayMilliseconds = preferences[resolveTrackRetryDelayMillisecondsKey] ?: defaults.musicResolveSettings.trackRetryDelayMilliseconds,
+                requestTimeoutSeconds = preferences[resolveRequestTimeoutSecondsKey] ?: defaults.musicResolveSettings.requestTimeoutSeconds,
+                requestsPerSource = preferences[resolveRequestsPerSourceKey] ?: defaults.musicResolveSettings.requestsPerSource,
+                sourceTimeoutSeconds = preferences[resolveSourceTimeoutSecondsKey] ?: defaults.musicResolveSettings.sourceTimeoutSeconds,
+                retryDelayMilliseconds = preferences[resolveRetryDelayMillisecondsKey] ?: defaults.musicResolveSettings.retryDelayMilliseconds,
+                trackAttempts = preferences[resolveTrackAttemptsKey] ?: defaults.musicResolveSettings.trackAttempts,
+                totalBudgetSeconds = preferences[resolveTotalBudgetSecondsKey] ?: defaults.musicResolveSettings.totalBudgetSeconds,
+                autoSkipRoundBudgetSeconds = preferences[resolveAutoSkipRoundBudgetSecondsKey] ?: defaults.musicResolveSettings.autoSkipRoundBudgetSeconds,
+                failureCooldownMinutes = preferences[resolveFailureCooldownMinutesKey] ?: defaults.musicResolveSettings.failureCooldownMinutes,
+                maxAlternateCandidates = preferences[resolveMaxAlternateCandidatesKey] ?: defaults.musicResolveSettings.maxAlternateCandidates,
+                autoSkipFailedTracks = preferences[resolveAutoSkipFailedTracksKey] ?: defaults.musicResolveSettings.autoSkipFailedTracks,
+            ).sanitized(),
         )
     }
 
@@ -216,6 +278,14 @@ class AppSettingsStore(
     }
 
     private companion object {
+        val resolveMaxPlaybackRecoveryAttemptsKey = intPreferencesKey("resolve_max_playback_recovery_attempts")
+        val resolveAlternateSearchResultLimitKey = intPreferencesKey("resolve_alternate_search_result_limit")
+        val resolvePlaybackStartTimeoutSecondsKey = intPreferencesKey("resolve_playback_start_timeout_seconds")
+        val resolveMaxAutoSkipTracksKey = intPreferencesKey("resolve_max_auto_skip_tracks")
+        val resolveAllowCrossPlatformKey = booleanPreferencesKey("resolve_allow_cross_platform")
+        val resolveAlternateSearchTimeoutSecondsKey = intPreferencesKey("resolve_alternate_search_timeout_seconds")
+        val resolveTrackRetryDelayMillisecondsKey = intPreferencesKey("resolve_track_retry_delay_milliseconds")
+        val resolveRequestTimeoutSecondsKey = intPreferencesKey("resolve_request_timeout_seconds")
         val currentApiSourceKey = stringPreferencesKey("current_api_source")
         val preferredQualityKey = stringPreferencesKey("preferred_quality")
         val playModeKey = stringPreferencesKey("play_mode")
@@ -236,5 +306,14 @@ class AppSettingsStore(
         val contentSourceOrderKey = stringPreferencesKey("content_source_order")
         val contentSourceEnabledKey = stringPreferencesKey("content_source_enabled")
         val contentSourceDefaultKey = stringPreferencesKey("content_source_default")
+        val resolveRequestsPerSourceKey = intPreferencesKey("resolve_requests_per_source")
+        val resolveSourceTimeoutSecondsKey = intPreferencesKey("resolve_source_timeout_seconds")
+        val resolveRetryDelayMillisecondsKey = intPreferencesKey("resolve_retry_delay_milliseconds")
+        val resolveTrackAttemptsKey = intPreferencesKey("resolve_track_attempts")
+        val resolveTotalBudgetSecondsKey = intPreferencesKey("resolve_total_budget_seconds")
+        val resolveAutoSkipRoundBudgetSecondsKey = intPreferencesKey("resolve_auto_skip_round_budget_seconds")
+        val resolveFailureCooldownMinutesKey = intPreferencesKey("resolve_failure_cooldown_minutes")
+        val resolveMaxAlternateCandidatesKey = intPreferencesKey("resolve_max_alternate_candidates")
+        val resolveAutoSkipFailedTracksKey = booleanPreferencesKey("resolve_auto_skip_failed_tracks")
     }
 }

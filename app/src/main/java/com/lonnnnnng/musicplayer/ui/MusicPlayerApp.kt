@@ -47,6 +47,7 @@ import com.lonnnnnng.musicplayer.persistence.AppSettings
 import com.lonnnnnng.musicplayer.persistence.MusicBackupManager
 import com.lonnnnnng.musicplayer.playback.PlaybackSettings
 import com.lonnnnnng.musicplayer.playback.PlaybackUiState
+import com.lonnnnnng.musicplayer.resolver.MusicResolveSettings
 import com.lonnnnnng.musicplayer.source.OnlineListInfo
 import com.lonnnnnng.musicplayer.source.OnlineListType
 import com.lonnnnnng.musicplayer.source.OnlineMusicListResult
@@ -230,6 +231,7 @@ fun MusicPlayerApp(
     var completedDownloadKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
     var nextDownloadTaskId by remember { mutableStateOf(0L) }
     var currentPlaybackSettings by remember { mutableStateOf(PlaybackSettings()) }
+    var currentMusicResolveSettings by remember { mutableStateOf(MusicResolveSettings()) }
     var currentThemeMode by remember { mutableStateOf(AppThemeMode.SYSTEM) }
     var volumeText by remember { mutableStateOf(PlaybackSettings().volume.toString()) }
     var playbackRateText by remember { mutableStateOf(PlaybackSettings().playbackRate.toString()) }
@@ -286,6 +288,7 @@ fun MusicPlayerApp(
         defaultPreferredQuality = settings.preferredQuality
         preferredQuality = settings.preferredQuality.lxName
         currentPlaybackSettings = playbackSettings
+        currentMusicResolveSettings = settings.musicResolveSettings.sanitized()
         currentThemeMode = AppThemeMode.fromValue(settings.theme)
         volumeText = playbackSettings.volume.toString()
         playbackRateText = playbackSettings.playbackRate.toString()
@@ -563,6 +566,15 @@ fun MusicPlayerApp(
         player.applySettings(sanitized)
         settingsStore.updatePlaybackSettings(sanitized)
         return "播放设置已保存：音量 ${sanitized.volume}，倍速 ${sanitized.playbackRate}x，淡入淡出 ${if (sanitized.fadePlayback) "开" else "关"}，倒计时 ${sanitized.sleepTimerMinutes} 分"
+    }
+
+    suspend fun saveMusicResolveSettings(settings: MusicResolveSettings): String {
+        val sanitized = settings.sanitized()
+        // long: 只有持久化成功才切换显示值；保存失败时保留草稿并允许重试。
+        settingsStore.updateMusicResolveSettings(sanitized)
+        currentMusicResolveSettings = sanitized
+        session.updateMusicResolveSettings(sanitized)
+        return "解析设置已保存；单曲预算 ${sanitized.totalBudgetSeconds} 秒，失败后自动跳过${if (sanitized.autoSkipFailedTracks) "已开启" else "已关闭"}"
     }
 
     fun updateThemeMode(themeMode: AppThemeMode) {
@@ -2308,10 +2320,19 @@ fun MusicPlayerApp(
                             sleepTimerText = sleepTimerText,
                             onSleepTimerTextChange = { sleepTimerText = it.trim() },
                             currentPlaybackSettings = currentPlaybackSettings,
+                            currentMusicResolveSettings = currentMusicResolveSettings,
                             onSavePlaybackSettings = { settings, failurePrefix ->
                                 scope.launch {
                                     logText = runCatching {
                                         savePlaybackSettings(settings)
+                                    }.getOrElse { "$failurePrefix: ${it.message}" }
+                                    showFeedback(logText)
+                                }
+                            },
+                            onSaveMusicResolveSettings = { settings, failurePrefix ->
+                                scope.launch {
+                                    logText = runCatching {
+                                        saveMusicResolveSettings(settings)
                                     }.getOrElse { "$failurePrefix: ${it.message}" }
                                     showFeedback(logText)
                                 }

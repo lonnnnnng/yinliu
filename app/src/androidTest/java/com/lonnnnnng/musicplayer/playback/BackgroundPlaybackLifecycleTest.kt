@@ -24,6 +24,7 @@ import com.lonnnnnng.musicplayer.model.Quality
 import com.lonnnnnng.musicplayer.model.SourceId
 import com.lonnnnnng.musicplayer.persistence.AppSettings
 import com.lonnnnnng.musicplayer.persistence.PlaybackQueueStore
+import com.lonnnnnng.musicplayer.resolver.MusicResolveSettings
 import com.lonnnnnng.musicplayer.userapi.UserApiScript
 import java.io.File
 import java.nio.ByteBuffer
@@ -105,6 +106,78 @@ class BackgroundPlaybackLifecycleTest {
 
     @Test fun downgradedPlaybackFailureSkipsFailedApisUsingRequestedQuality() = runBlocking {
         verifyMultiSourcePlayback(Quality.K128)
+    }
+
+    @Test fun media3StartupFailureAutomaticallySkipsToNextResolvableTrack() = runBlocking {
+        check(context.packageName.endsWith(".regression")) { "Auto-skip test requires isolatedPlaybackTests=true" }
+        val server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                "/bad.wav" -> MockResponse().setResponseCode(404)
+                "/good.wav" -> MockResponse().setHeader("Content-Type", "audio/wav").setBody(Buffer().write(wav(20)))
+                else -> MockResponse().setResponseCode(404)
+            }
+        }
+        server.start()
+        try {
+            val endpoint = server.url("/").toString().removeSuffix("/")
+            val sourceId = "auto-skip-${System.nanoTime()}"
+            extraFixtureIds += sourceId
+            withContext(Dispatchers.Main) {
+                session.settingsStore.save(settings.copy(
+                    cacheSizeMb = 0,
+                    musicResolveSettings = MusicResolveSettings(
+                        requestsPerSource = 1,
+                        requestTimeoutSeconds = 5,
+                        sourceTimeoutSeconds = 6,
+                        trackAttempts = 1,
+                        totalBudgetSeconds = 15,
+                        autoSkipRoundBudgetSeconds = 35,
+                        playbackStartTimeoutSeconds = 8,
+                        autoSkipFailedTracks = true,
+                    ),
+                ))
+                session.updateMusicResolveSettings(session.settingsStore.settings.first().musicResolveSettings)
+                val script = """
+                    lx.on(lx.EVENT_NAMES.request,({info})=> info.musicInfo.songmid === 'auto-fail'
+                      ? '$endpoint/bad.wav' : '$endpoint/good.wav');
+                    lx.send(lx.EVENT_NAMES.inited,{sources:{kw:{type:'music',actions:['musicUrl'],qualitys:['320k']}}});
+                """.trimIndent()
+                session.loadUserApiScript(UserApiScript(sourceId, "失败后跳曲回归", "", rawScript = script))
+                val first = onlineTrack().copy(id = "auto-fail", sourceExtra = mapOf("songmid" to "auto-fail"))
+                val next = onlineTrack().copy(id = "auto-next", sourceExtra = mapOf("songmid" to "auto-next"))
+                session.playPlaylist(listOf(first, next))
+            }
+            withTimeout(15_000) {
+                session.player.state.first {
+                    it.currentUrl == server.url("/good.wav").toString() && it.isPlaying && it.currentPositionMs > 200
+                }
+            }
+            assertEquals("auto-next", session.queue.state.value.current?.id)
+            val playing = session.controller.state.value as PlaybackUiState.Playing
+            assertEquals("auto-next", playing.music.id)
+            assertEquals(1, session.queue.state.value.currentIndex)
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test fun exhaustedTrackBudgetStillStartsNextTrack() = runBlocking {
+        check(context.packageName.endsWith(".regression"))
+        installFixture("https://example.test/too-late.wav", 30_000)
+        val next = localTrack("预算耗尽后的下一首", 20)
+        val options = MusicResolveSettings(totalBudgetSeconds = 10, autoSkipRoundBudgetSeconds = 30,
+            sourceTimeoutSeconds = 40, requestTimeoutSeconds = 40, trackAttempts = 1)
+        val started = android.os.SystemClock.elapsedRealtime()
+        withContext(Dispatchers.Main) {
+            session.settingsStore.updateMusicResolveSettings(options)
+            session.updateMusicResolveSettings(options)
+            session.playPlaylist(listOf(onlineTrack(), next))
+        }
+        waitPlaying(next)
+        assertTrue(android.os.SystemClock.elapsedRealtime() - started >= 10_000L)
+        assertEquals(1, session.queue.state.value.currentIndex)
+        assertEquals(next.id, session.queue.state.value.current?.id)
     }
 
     private suspend fun verifyMultiSourcePlayback(actualQuality: Quality) {

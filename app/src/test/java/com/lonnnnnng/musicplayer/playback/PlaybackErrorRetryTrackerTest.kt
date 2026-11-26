@@ -7,6 +7,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PlaybackErrorRetryTrackerTest {
+    @Test fun recoveryCapCountsDifferentUrlsTogetherAndZeroDisablesRecovery() {
+        val tracker = PlaybackErrorRetryTracker()
+        assertTrue(tracker.shouldRetry(song("1"), "url-1", maxAttempts = 2))
+        assertTrue(tracker.shouldRetry(song("1"), "url-2", maxAttempts = 2))
+        assertFalse(tracker.shouldRetry(song("1"), "url-3", maxAttempts = 2))
+        assertFalse(tracker.shouldRetry(song("2"), "url-1", maxAttempts = 0))
+        assertTrue(tracker.shouldRetry(song("2"), "url-1", maxAttempts = 2))
+    }
     @Test fun sameBadUrlFromDifferentApisCanContinueAndExpiresAtCooldownBoundary() {
         var now = 0L
         val tracker = PlaybackErrorRetryTracker(cooldownMs = 300_000, nowProvider = { now })

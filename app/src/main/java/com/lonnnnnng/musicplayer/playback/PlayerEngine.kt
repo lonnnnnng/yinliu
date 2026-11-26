@@ -69,6 +69,7 @@ data class PlayerState(
     val playbackErrorEventId: Long = 0,
     val playbackErrorMessage: String? = null,
     val playbackErrorRequestId: String? = null,
+    val playbackRequestId: String? = null,
 )
 
 val PlayerState.isPlaybackLoading: Boolean

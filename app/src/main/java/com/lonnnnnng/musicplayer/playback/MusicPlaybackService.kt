@@ -239,17 +239,19 @@ class MusicPlaybackService : MediaSessionService() {
     private fun keepPlaybackTransitionLocks() {
         val wakeLock = transitionWakeLock ?: return
         val wifiLock = transitionWifiLock ?: return
+        // long: 后台联网期限跟随当前任务预算；固定三分钟会截断长预算，续锁也不能重置整轮期限。
+        val timeoutMs = playbackSession.transitionTimeoutMs
         // long 2026-07-12 12:55:41: 未缓存歌曲可能连续尝试多个解析源，过渡期间同时保持 CPU 与 Wi-Fi，直到新媒体真正 READY 或达到安全超时。
         runCatching {
             if (wakeLock.isHeld) wakeLock.release()
-            wakeLock.acquire(PLAYBACK_TRANSITION_WAKE_LOCK_TIMEOUT_MS)
+            wakeLock.acquire(timeoutMs)
         }.onFailure { PlaybackDiagnostics.event("wake_acquire_failed", "cause_types" to PlaybackDiagnostics.causeTypes(it)) }
         runCatching {
             if (!wifiLock.isHeld) wifiLock.acquire()
         }.onFailure { PlaybackDiagnostics.event("wifi_acquire_failed", "cause_types" to PlaybackDiagnostics.causeTypes(it)) }
         PlaybackDiagnostics.event("transition_awake", "cpu" to wakeLock.isHeld, "wifi" to wifiLock.isHeld)
         mainHandler.removeCallbacks(transitionLockTimeout)
-        mainHandler.postDelayed(transitionLockTimeout, PLAYBACK_TRANSITION_WAKE_LOCK_TIMEOUT_MS)
+        mainHandler.postDelayed(transitionLockTimeout, timeoutMs)
     }
 
     private fun releasePlaybackTransitionLocks() {
@@ -265,9 +267,6 @@ class MusicPlaybackService : MediaSessionService() {
         PlaybackDiagnostics.event("transition_released", "cpu" to (wakeLock?.isHeld == true), "wifi" to (wifiLock?.isHeld == true))
     }
 
-    private companion object {
-        const val PLAYBACK_TRANSITION_WAKE_LOCK_TIMEOUT_MS = 3 * 60_000L
-    }
 }
 
 // long: 音频焦点暂时丢失时 READY 但 isPlaying=false，仍有播放意图，不属于可以释放服务的主动暂停。
