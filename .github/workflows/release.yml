@@ -1,0 +1,65 @@
+name: Android Release
+
+# long: 普通推送不触发 CI；人工选择版本标签后发布一次正式安装包。
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+        with:
+          # long: tools 包已停止分发；只准备平台工具，所需编译 SDK 由 Gradle 按项目版本安装。
+          packages: 'platform-tools'
+          log-accepted-android-sdk-licenses: false
+      - name: Verify release tag
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os, re
+          source = open('app/build.gradle.kts').read()
+          version = re.search(r'versionName = "([^"]+)"', source).group(1)
+          assert os.environ['GITHUB_REF'] == 'refs/tags/v' + version, '请从与版本一致的标签运行发布'
+          with open(os.environ['GITHUB_ENV'], 'a') as out:
+              out.write('APP_VERSION=' + version + '\n')
+          PY
+      - name: Set up signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}
+        shell: bash
+        run: |
+          test -n "$KEYSTORE_BASE64"
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/yinliu-release.jks"
+          chmod 600 "$RUNNER_TEMP/yinliu-release.jks"
+          echo "ANDROID_RELEASE_KEYSTORE_PATH=$RUNNER_TEMP/yinliu-release.jks" >> "$GITHUB_ENV"
+      - name: Verify and build
+        env:
+          ANDROID_RELEASE_STORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_STORE_PASSWORD }}
+          ANDROID_RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
+          ANDROID_RELEASE_KEY_ALIAS: ${{ secrets.ANDROID_RELEASE_KEY_ALIAS }}
+        run: ./gradlew --no-daemon --no-configuration-cache :app:testDebugUnitTest :app:assembleDebugAndroidTest :app:assembleRelease
+      - name: Prepare update assets
+        run: python3 tools/prepare_release.py "$APP_VERSION"
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          gh release create "v$APP_VERSION" --verify-tag --title "音流 $APP_VERSION" --notes-file release-notes.md --latest \
+            "build/release/yinliu-v$APP_VERSION-release.apk" build/release/update.json build/release/SHA256SUMS
+      - name: Remove temporary signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/yinliu-release.jks"

@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-25T21:45:00+08:00",
+  "title": "音流设计系统",
+  "extensions": {
+    "breakpoints": [{ "name": "expanded-navigation", "value": "600dp" }],
+    "motion": [{ "name": "material-default", "value": "platform", "purpose": "使用 Material 组件的原生反馈与转场，遵循系统动画设置。" }],
+    "shadows": [{ "name": "mini-player-tonal", "value": "2dp", "purpose": "播放条使用 Material tonal elevation。" }]
+  },
+  "components": [],
+  "narrative": {
+    "northStar": "经典音乐 App 的内容层次与原生操作",
+    "overview": "音流红与黑白双主题，搜索直达，大封面和同步歌词，管理操作按频率收纳。",
+    "keyCharacteristics": ["真实音乐内容", "系统字体与缩放", "持续播放条", "Material 导航与操作"]
+  }
+}

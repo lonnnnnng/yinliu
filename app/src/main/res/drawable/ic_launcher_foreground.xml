@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- long: 声纹用透明留白切开唱片，让主题着色与通知栏共用同一轮廓。 -->
+    <group>
+        <clip-path android:pathData="M81,54A27,27 0,1 1,27 54A27,27 0,1 1,81 54z" />
+        <path android:fillColor="#FFFF728A" android:fillType="evenOdd"
+            android:pathData="M81,54A27,27 0,1 1,27 54A27,27 0,1 1,81 54zM24,54C36,54 37,41 46,41C59,41 55,61 61,61C69,61 69,48 84,48L84,54C73,54 73,67 62,67C49,67 53,47 47,47C39,47 39,60 24,60z" />
+    </group>
+    <path android:fillColor="#00000000" android:strokeColor="#B3A83D50"
+        android:strokeWidth="1.4" android:strokeLineCap="round"
+        android:pathData="M39,38C43,34.5 48,33 54,33c10,0 18,6 21,13M33,62c3,8 11,13 21,13 5,0 10,-2 14,-5" />
+    <path android:fillColor="#FFFFF5F6"
+        android:pathData="M56.3,54a2.3,2.3 0,1 1,-4.6 0a2.3,2.3 0,1 1,4.6 0z" />
+</vector>

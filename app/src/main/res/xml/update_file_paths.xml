@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- long: 安装器只获得更新缓存目录的临时读取权限，不能读取歌曲、备份或用户配置。 -->
+    <cache-path name="app_updates" path="app-updates/" />
+</paths>
