@@ -191,6 +191,7 @@ fun MusicPlayerApp(
     var searchAllPage by remember { mutableStateOf(1) }
     var searchResults by remember { mutableStateOf<List<MusicItem>>(emptyList()) }
     var searchLoading by remember { mutableStateOf(false) }
+    var searchError by remember { mutableStateOf<String?>(null) }
     var searchContentVersion by remember { mutableStateOf(0) }
     var rankingContentVersion by remember { mutableStateOf(0) }
     var songBrowserContentVersion by remember { mutableStateOf(0) }
@@ -203,6 +204,8 @@ fun MusicPlayerApp(
     var leaderboardLimit by remember { mutableStateOf("30") }
     var leaderboardListsLoading by remember { mutableStateOf(false) }
     var leaderboardMusicLoading by remember { mutableStateOf(false) }
+    var leaderboardListsError by remember { mutableStateOf<String?>(null) }
+    var leaderboardMusicError by remember { mutableStateOf<String?>(null) }
     var songListSource by remember { mutableStateOf("kw") }
     var songLists by remember { mutableStateOf<List<OnlineListInfo>>(emptyList()) }
     var selectedSongList by remember { mutableStateOf<OnlineListInfo?>(null) }
@@ -767,6 +770,7 @@ fun MusicPlayerApp(
         val selectedSource = sourceQuery.trim().ifBlank { "all" }
         logText = "正在搜索 ${selectedSource.toSourceDisplayLabel()}..."
         searchLoading = true
+        searchError = null
         return try {
             runCatching {
             val currentKeyword = searchKeyword
@@ -779,6 +783,10 @@ fun MusicPlayerApp(
                 pageText = pageText,
                 limitText = limitText,
             )
+            // long: 平台失败不能伪装成空搜索；保留已加载页码，使手动重试仍请求缺失的一页。
+            if (outcome.results.isEmpty() && outcome.failureLabel.isNotBlank()) {
+                error("音乐平台暂时无法响应，请检查网络后重试")
+            }
             val displayResults = if (
                 append &&
                 outcome.keyword == currentKeyword &&
@@ -803,7 +811,11 @@ fun MusicPlayerApp(
             } else {
                 message
             }
-            }.getOrElse { "搜索失败：${it.message}" }
+            }.getOrElse {
+                if (it is CancellationException) throw it
+                searchError = it.message ?: "网络请求失败，请重试"
+                "搜索失败：${it.message}"
+            }
         } finally {
             searchLoading = false
         }
@@ -845,6 +857,7 @@ fun MusicPlayerApp(
     suspend fun loadLeaderboards(sourceQuery: String): String {
         rankingContentVersion++
         leaderboardListsLoading = true
+        leaderboardListsError = null
         return try {
             val outcome = discoverMusicController.loadLeaderboards(sourceQuery)
             leaderboardSource = outcome.selectedSource
@@ -853,6 +866,10 @@ fun MusicPlayerApp(
             leaderboardPage = "1"
             leaderboardMusicResult = null
             outcome.toUserVisibleMessage()
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
+            leaderboardListsError = error.message ?: "网络请求失败，请重试"
+            throw error
         } finally {
             leaderboardListsLoading = false
         }
@@ -865,6 +882,7 @@ fun MusicPlayerApp(
         append: Boolean = false,
     ): String {
         leaderboardMusicLoading = true
+        leaderboardMusicError = null
         return try {
             val outcome = discoverMusicController.loadLeaderboardMusic(
                 board = board,
@@ -892,6 +910,10 @@ fun MusicPlayerApp(
             leaderboardLimit = result.limit.toString()
             leaderboardMusicResult = displayResult
             outcome.toUserVisibleMessage()
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
+            leaderboardMusicError = error.message ?: "网络请求失败，请重试"
+            throw error
         } finally {
             leaderboardMusicLoading = false
         }
@@ -1566,10 +1588,10 @@ fun MusicPlayerApp(
         scope.launch {
             val currentPage = leaderboardMusicResult?.page ?: leaderboardPage.toIntOrNull() ?: 1
             val nextPage = page.toIntOrNull()?.coerceAtLeast(currentPage + 1) ?: (currentPage + 1)
-            leaderboardPage = nextPage.toString()
+            if (leaderboardMusicLoading) return@launch
             logText = "正在加载更多排行榜歌曲..."
             logText = runCatching {
-                loadLeaderboardMusic(board, pageText = leaderboardPage, append = true)
+                loadLeaderboardMusic(board, pageText = nextPage.toString(), append = true)
             }.getOrElse { "加载更多排行榜歌曲失败：${it.message}" }
         }
     }
@@ -1829,6 +1851,9 @@ fun MusicPlayerApp(
                         searchAllPage = searchAllPage,
                         searchResults = searchResults,
                         isSearching = searchLoading,
+                        searchError = searchError,
+                        listsError = leaderboardListsError,
+                        musicError = leaderboardMusicError,
                         supportedSources = sourceRegistry.registeredOnlineListSources(OnlineListType.LEADERBOARD),
                         source = leaderboardSource,
                         lists = leaderboardLists,

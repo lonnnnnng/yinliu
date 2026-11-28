@@ -88,42 +88,43 @@ internal data class MusicAppPalette(
     val onDark: Color,
 )
 
+// long: 采用网易云默认皮肤的冷白/近黑层级；品牌与交互强调仍使用音流红，正文另设对比度充足的灰阶。
 private val MusicAppLightPalette = MusicAppPalette(
     dark = false,
-    background = Color(0xFFFAFAFC),
-    surface = Color(0xFFFFFFFF),
-    surfaceSoft = Color(0xFFF0F0F3),
-    surfaceElevated = Color(0xFFFFFFFF),
+    background = Color(0xFFF0F0F8),
+    surface = Color(0xFFF8F8F8),
+    surfaceSoft = Color(0xFFE8E8F0),
+    surfaceElevated = Color(0xFFF8F8F8),
     primary = Color(0xFFD92D4F),
     primaryDark = Color(0xFFB62241),
     primarySoft = Color(0xFFFCE8EE),
-    ink = Color(0xFF1C1C20),
-    inkMuted = Color(0xFF66666E),
-    inkSubtle = Color(0xFF74747D),
-    line = Color(0xFFE7E8EA),
+    ink = Color(0xFF1A1A1A),
+    inkMuted = Color(0xFF686870),
+    inkSubtle = Color(0xFF6F6F78),
+    line = Color(0xFFE0E0E8),
     lineStrong = Color(0xFFD8DADE),
     playerDark = Color(0xFF111114),
     playerDeep = Color(0xFF050506),
-    onDark = Color(0xFFFFFFFF),
+    onDark = Color(0xFFF8F8F8),
 )
 
 private val MusicAppDarkPalette = MusicAppPalette(
     dark = true,
-    background = Color(0xFF111113),
-    surface = Color(0xFF1D1D21),
-    surfaceSoft = Color(0xFF28282E),
-    surfaceElevated = Color(0xFF24242A),
+    background = Color(0xFF080810),
+    surface = Color(0xFF14141A),
+    surfaceSoft = Color(0xFF202028),
+    surfaceElevated = Color(0xFF202028),
     primary = Color(0xFFFF728A),
     primaryDark = Color(0xFFFF7A8C),
     primarySoft = Color(0xFF3A171E),
-    ink = Color(0xFFF7F7F9),
-    inkMuted = Color(0xFFB8B8C2),
-    inkSubtle = Color(0xFF9898A4),
-    line = Color(0xFF2B2C33),
+    ink = Color(0xFFF0F0F0),
+    inkMuted = Color(0xFFA8A8B2),
+    inkSubtle = Color(0xFF9A9AA0),
+    line = Color(0xFF26262E),
     lineStrong = Color(0xFF3B3C44),
     playerDark = Color(0xFF15151A),
     playerDeep = Color(0xFF09090D),
-    onDark = Color(0xFFFFFFFF),
+    onDark = Color(0xFFF8F8F8),
 )
 
 internal object MusicAppColors {
@@ -218,11 +219,11 @@ internal val MaterialAppShapes = Shapes(
 )
 
 internal val MusicAppTypography = Typography(
-    headlineLarge = TextStyle(fontSize = 32.sp, lineHeight = 39.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.6).sp),
-    headlineMedium = TextStyle(fontSize = 28.sp, lineHeight = 35.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.4).sp),
+    headlineLarge = TextStyle(fontSize = 26.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.sp),
+    headlineMedium = TextStyle(fontSize = 24.sp, lineHeight = 32.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.sp),
     headlineSmall = TextStyle(fontSize = 24.sp, lineHeight = 31.sp, fontWeight = FontWeight.Bold),
-    titleLarge = TextStyle(fontSize = 22.sp, lineHeight = 29.sp, fontWeight = FontWeight.SemiBold),
-    titleMedium = TextStyle(fontSize = 17.sp, lineHeight = 24.sp, fontWeight = FontWeight.SemiBold),
+    titleLarge = TextStyle(fontSize = 20.sp, lineHeight = 28.sp, fontWeight = FontWeight.SemiBold),
+    titleMedium = TextStyle(fontSize = 16.sp, lineHeight = 23.sp, fontWeight = FontWeight.SemiBold),
     titleSmall = TextStyle(fontSize = 15.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium),
     bodyLarge = TextStyle(fontSize = 16.sp, lineHeight = 24.sp),
     bodyMedium = TextStyle(fontSize = 14.sp, lineHeight = 21.sp),
@@ -247,10 +248,10 @@ internal object MusicAppTextStyles {
 
 internal object MusicAppShapes {
     val Screen: Shape = RoundedCornerShape(0.dp)
-    val Card: Shape = RoundedCornerShape(16.dp)
-    val CompactCard: Shape = RoundedCornerShape(12.dp)
+    val Card: Shape = RoundedCornerShape(24.dp)
+    val CompactCard: Shape = RoundedCornerShape(16.dp)
     val Pill: Shape = RoundedCornerShape(999.dp)
-    val Cover: Shape = RoundedCornerShape(10.dp)
+    val Cover: Shape = RoundedCornerShape(12.dp)
 }
 
 internal fun musicCardBorder(alpha: Float = 1f): BorderStroke {

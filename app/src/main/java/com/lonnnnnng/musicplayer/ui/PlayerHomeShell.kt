@@ -1,5 +1,10 @@
 package com.lonnnnnng.musicplayer.ui
 
+import androidx.compose.animation.*
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
@@ -70,17 +75,18 @@ fun PlayerHomeShell(
     var lastFeedback by remember { mutableStateOf(feedbackNonce) }
     val view = LocalView.current
     val palette = MusicAppColors.current
+    val playerTint = rememberPlayerTint(artworkPath, artworkUrl)
     SideEffect {
         view.context.findActivity()?.window?.let { window ->
             @Suppress("DEPRECATION")
             run {
-                window.statusBarColor = palette.background.toArgb()
-                window.navigationBarColor = palette.background.toArgb()
+                window.statusBarColor = (if (playbackDetailVisible) playerTint else palette.background).toArgb()
+                window.navigationBarColor = (if (playbackDetailVisible) Color(0xFF0C0D14) else palette.background).toArgb()
             }
             if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
             WindowCompat.getInsetsController(window, view).apply {
-                isAppearanceLightStatusBars = !palette.dark
-                isAppearanceLightNavigationBars = !palette.dark
+                isAppearanceLightStatusBars = !playbackDetailVisible && !palette.dark
+                isAppearanceLightNavigationBars = !playbackDetailVisible && !palette.dark
             }
         }
     }
@@ -93,27 +99,35 @@ fun PlayerHomeShell(
     }
     val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     BoxWithConstraints(
-        modifier = modifier.fillMaxSize().background(palette.background).statusBarsPadding().imePadding(),
+        modifier = modifier.fillMaxSize().background(if (playbackDetailVisible) playerTint else palette.background).statusBarsPadding().imePadding(),
     ) {
         val physicalWidth = with(LocalMusicPhysicalDensity.current) { constraints.maxWidth.toDp() }
         val expanded = physicalWidth >= 600.dp
-        if (playbackDetailVisible) {
-            Column(Modifier.fillMaxSize().navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
+        // long: 播放页从底部进入并沿原路收起；状态保存器在转场外，快速往返也保留浏览锚点。
+        AnimatedContent(targetState = playbackDetailVisible, label = "播放器展开", transitionSpec = {
+            if (targetState) (slideInVertically(tween(300, easing = FastOutSlowInEasing)) { it } + fadeIn(tween(180))) togetherWith fadeOut(tween(120))
+            else fadeIn(tween(160)) togetherWith slideOutVertically(tween(260, easing = FastOutSlowInEasing)) { it }
+        }) { showingPlayer ->
+        if (showingPlayer) {
+            Column(Modifier.fillMaxSize().background(playerTint).navigationBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(
                     Modifier.widthIn(max = 640.dp).fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconButton(onClick = onClosePlaybackDetail) {
-                        Icon(Icons.Filled.KeyboardArrowDown, "收起播放器", tint = palette.ink)
+                        Icon(Icons.Filled.KeyboardArrowDown, "收起播放器", tint = Color(0xFFF7F7FA))
                     }
-                    Text("正在播放", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center, color = palette.inkMuted)
+                    Text("歌曲", Modifier.weight(1f), style = MaterialTheme.typography.titleSmall,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center, color = Color(0xFFCED0D9))
                     Spacer(Modifier.size(48.dp / MusicUiScale))
                 }
-                Box(Modifier.widthIn(max = 640.dp).fillMaxWidth().weight(1f)) { playbackDetail() }
+                Box(Modifier.widthIn(max = 640.dp).fillMaxWidth().weight(1f)) {
+                    // long: 收起后再展开仍停在原来的歌词或封面页，装饰唱片也沿用暂停位置。
+                    pageStates.SaveableStateProvider("full-player") { playbackDetail() }
+                }
             }
         } else {
-            Row(Modifier.fillMaxSize()) {
+            Row(Modifier.fillMaxSize().background(palette.background)) {
                 if (expanded && showTopLevelNavigation) {
                     NavigationRail(containerColor = palette.background) {
                         Spacer(Modifier.height(24.dp))
@@ -132,8 +146,8 @@ fun PlayerHomeShell(
                             val scroll = rememberPageScrollState(scrollResetKey)
                             val nearBottom by remember(scroll) { derivedStateOf { scroll.maxValue > 0 && scroll.value >= scroll.maxValue - 420 } }
                             Column(
-                                Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 24.dp),
-                                verticalArrangement = Arrangement.spacedBy(20.dp),
+                                Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = 20.dp),
+                                verticalArrangement = Arrangement.spacedBy(16.dp),
                             ) {
                                 if (showTopHeader) AppHeader(selectedSection)
                                 content(nearBottom)
@@ -157,7 +171,7 @@ fun PlayerHomeShell(
                                         label = { Text(section.label) },
                                         colors = NavigationBarItemDefaults.colors(
                                             selectedIconColor = palette.primary, selectedTextColor = palette.primary,
-                                            indicatorColor = palette.primarySoft,
+                                            indicatorColor = Color.Transparent,
                                             unselectedIconColor = palette.inkMuted, unselectedTextColor = palette.inkMuted))
                                 }
                             }
@@ -165,6 +179,7 @@ fun PlayerHomeShell(
                     }
                 }
             }
+        }
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp))
     }
@@ -198,17 +213,14 @@ fun AppBackToolbar(
 
 @Composable
 private fun AppHeader(section: AppSection) {
-    Column(Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 2.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    Column(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 0.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(when (section) {
-                AppSection.RANKINGS -> "听点什么？"
+                AppSection.RANKINGS -> "音流"
                 AppSection.SONG_LISTS -> "发现歌单"
                 AppSection.PLAYLISTS -> "我的音乐"
                 else -> "设置"
-            }, Modifier.weight(1f), color = MusicAppColors.Ink, style = MaterialTheme.typography.headlineLarge)
-            if (section == AppSection.RANKINGS) {
-                Icon(Icons.Outlined.GraphicEq, null, Modifier.size(28.dp), tint = MusicAppColors.Primary)
-            }
+            }, Modifier.weight(1f), color = MusicAppColors.Ink, style = MaterialTheme.typography.headlineMedium)
         }
     }
 }
@@ -236,13 +248,13 @@ private fun BottomPlaybackBar(
                 if (distance > 72.dp.toPx()) onPrevious() else if (distance < -72.dp.toPx()) onNext()
             })
         },
-        color = MusicAppColors.SurfaceElevated, shape = MusicAppShapes.Card, tonalElevation = 2.dp,
+        color = MusicAppColors.SurfaceElevated, shape = MusicAppShapes.Pill, shadowElevation = 3.dp,
     ) {
-        Column {
-            Row(Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(start = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box {
+            Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(start = 8.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Surface(onClick = onOpen, color = Color.Transparent, modifier = Modifier.weight(1f)) {
-                    Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        AlbumArtworkImage(artworkPath, artworkUrl, music.name, Modifier.size(48.dp))
+                    Row(Modifier.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        AlbumArtworkImage(artworkPath, artworkUrl, music.name, Modifier.size(44.dp).clip(CircleShape))
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Text(music.name, color = MusicAppColors.Ink, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(music.singers.joinToString(" / ").ifBlank { "未知歌手" }, color = MusicAppColors.InkMuted,
@@ -250,16 +262,19 @@ private fun BottomPlaybackBar(
                         }
                     }
                 }
+                Box(contentAlignment = Alignment.Center) {
+                val progress = state.durationMs?.takeIf { it > 0 }?.let { state.currentPositionMs.toFloat() / it } ?: 0f
+                CircularProgressIndicator(progress = { progress.coerceIn(0f, 1f) }, modifier = Modifier.size(34.dp),
+                    color = MusicAppColors.Ink, trackColor = MusicAppColors.LineStrong, strokeWidth = 1.5.dp)
                 IconButton(onClick = onPlayPause) {
                     if (state.isPlaybackLoading) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
                     else Icon(if (state.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                         if (state.isPlaying) "暂停" else "播放", Modifier.size(30.dp), tint = MusicAppColors.Ink)
                 }
+                }
                 IconButton(onClick = onQueue) { Icon(Icons.AutoMirrored.Filled.QueueMusic, "播放队列", tint = MusicAppColors.Ink) }
             }
-            val progress = state.durationMs?.takeIf { it > 0 }?.let { state.currentPositionMs.toFloat() / it } ?: 0f
-            LinearProgressIndicator(progress = { progress.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().height(2.dp),
-                color = MusicAppColors.Primary, trackColor = MusicAppColors.Line, drawStopIndicator = {})
+
         }
     }
 }

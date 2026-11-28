@@ -16,7 +16,7 @@ android
 
 ## Operating Context
 
-现有项目使用 Kotlin、Jetpack Compose、Material 3 和 Media3。当前真机为 Redmi Note 8 Pro；手机是本轮设计与验证的主要设备。
+现有项目使用 Kotlin、Jetpack Compose、Material 3 和 Media3。本轮按用户指定使用 POCO F2 Pro（31936bb6）进行真机验证。
 
 ## Capabilities and Constraints
 
@@ -29,7 +29,7 @@ android
 
 ## Brand Commitments
 
-保留“音流”名称及珊瑚红识别色；2026-11-26 用户明确要求重绘与深色 UI 一致的应用图标，使用唱片与流动声纹融合的标记。用户要求整体达到精美、产品级音乐软件的界面品质，现有页面视觉不作为新设计的约束；用户选择经典音乐 App 方向，以 Apple Music、Spotify 等成熟产品的布局与精致度为参照。
+保留“音流”名称及珊瑚红识别色；2026-11-26 用户明确要求重绘与深色 UI 一致的应用图标，使用唱片与流动声纹融合的标记。用户要求整体达到精美、产品级音乐软件的界面品质，现有页面视觉不作为新设计的约束；2026-11-29 用户指定按网易云音乐风格重构，沿用音流品牌、现有业务和 0.8 倍界面密度。
 
 ## Evidence on Hand
 

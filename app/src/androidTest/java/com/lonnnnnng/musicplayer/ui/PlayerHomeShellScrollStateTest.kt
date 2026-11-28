@@ -24,6 +24,7 @@ import com.lonnnnnng.musicplayer.model.SourceId
 import com.lonnnnnng.musicplayer.playback.PlaybackQueueState
 import com.lonnnnnng.musicplayer.playback.PlaybackUiState
 import com.lonnnnnng.musicplayer.playback.PlayerState
+import com.lonnnnnng.musicplayer.persistence.PlaylistSummary
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -130,6 +131,115 @@ class PlayerHomeShellScrollStateTest {
         click("URL 导入")
         assertEquals("", editField().text?.toString().orEmpty())
         click("取消")
+    }
+
+    @Test fun lyricsSelectionSeeksAndSurvivesClosingPlayer() {
+        var seek = -1L
+        val visible = mutableStateOf(true)
+        scenario.onActivity { activity ->
+            activity.setContentView(ComposeView(activity).apply {
+                setContent {
+                    MusicAppTheme(themeMode = AppThemeMode.DARK) {
+                        PlayerHomeShell(
+                            selectedSection = AppSection.RANKINGS, onSectionSelected = {},
+                            playbackDetailVisible = visible.value, showTopHeader = true, showTopLevelNavigation = true,
+                            scrollContentKey = "lyrics-test", onOpenPlaybackDetail = {}, onClosePlaybackDetail = { visible.value = false },
+                            onPlayPause = {}, onPlayPrevious = {}, onPlayNext = {}, onOpenPlaybackQueue = {},
+                            currentMusic = null, playerState = PlayerState(), lyricPreview = "", feedbackMessage = null, feedbackNonce = 0,
+                            content = { Text("已收起") },
+                            playbackDetail = {
+                                PlaybackDetailPage(
+                                    state = PlaybackDetailPageState(
+                                        currentMusic = MusicItem("lyrics-fixture", SourceId("kw"), "歌词交互测试", listOf("测试歌手")),
+                                        playerState = PlayerState(durationMs = 180_000, currentPositionMs = 20_000),
+                                        queueState = PlaybackQueueState(), playbackUiState = PlaybackUiState.Idle,
+                                        logText = "", lyricText = "[00:00.00]第一句\n[00:10.00]第二句\n[00:20.00]当前歌词\n[00:30.00]点击跳到这里",
+                                        lyricPreview = "当前歌词", displayArtworkUrl = "", displayArtworkPath = "",
+                                    ), onPlayPause = {}, onPrevious = {}, onNext = {}, onSeekToPosition = { seek = it },
+                                    onToggleFavorite = {}, onCyclePlayMode = {}, onOpenQueue = {}, onDownloadCurrent = {}, onToggleSleepTimer = {},
+                                )
+                            },
+                        )
+                    }
+                }
+            })
+        }
+        click("歌词")
+        waitFor { isTabSelected("歌词") }
+        click("点击跳到这里")
+        waitFor { seek == 30_000L }
+        click("收起播放器")
+        waitFor { nodes().any { it.text?.toString() == "已收起" } }
+        SystemClock.sleep(350)
+        change { visible.value = true }
+        waitFor { isTabSelected("歌词") }
+        assertEquals(1, nodes().count { it.contentDescription?.toString() == "播放队列" })
+    }
+
+    @Test fun failedSearchRetriesCommittedPageWithoutSubmittingEditedDraft() {
+        var submitted = false
+        var retryPage: String? = null
+        scenario.onActivity { activity ->
+            activity.setContentView(ComposeView(activity).apply {
+                setContent {
+                    MusicAppTheme {
+                        SearchDetailPage(
+                            state = RankingsPageState(
+                                searchKeyword = "已提交歌曲", searchInput = "未提交草稿", searchPage = "1", searchTotal = 0,
+                                searchAllPage = 0, searchResults = emptyList(), isSearching = false, searchError = "网络连接失败",
+                                supportedSources = emptyList(), source = "kw", lists = emptyList(), selectedList = null,
+                                musicResult = null, page = "1", isLoadingLists = false, isLoadingMusic = false,
+                            ), onAddMusicToPlaylist = {}, canPlayMusic = { false }, onBack = {}, onSearchKeywordChange = {},
+                            onSearch = { submitted = true }, onLoadSearchPage = { retryPage = it }, onSelectMusic = {},
+                            onPlayMusic = {}, onAddFavorite = {}, onDownload = {}, onAddResultsToPlaylist = {},
+                            isContentNearBottom = true,
+                        )
+                    }
+                }
+            })
+        }
+        click("重试搜索")
+        assertEquals("1", retryPage)
+        assertFalse("重试不能提交输入草稿", submitted)
+    }
+
+    @Test fun addPlaylistFormKeepsSubmitReachableWithKeyboardAndLargeFont() {
+        var savedName: String? = null
+        scenario.onActivity { activity ->
+            activity.setContentView(ComposeView(activity).apply {
+                setContent {
+                    val density = LocalDensity.current
+                    CompositionLocalProvider(LocalDensity provides Density(density.density, 1.3f)) {
+                        MusicAppTheme {
+                            AddTrackToPlaylistDialog(
+                                MusicItem("sheet", SourceId("kw"), "加入歌单测试歌曲", listOf("歌手")),
+                                List(12) { PlaylistSummary("$it", "测试歌单 $it", "custom", 0, 0) },
+                                onDismiss = {}, onSave = { _, name -> savedName = name },
+                            )
+                        }
+                    }
+                }
+            })
+        }
+        val field = editField()
+        field.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+        setUrl("新建验证歌单")
+        repeat(4) {
+            val button = nodes().firstOrNull { it.text?.toString() == "新建并加入" && it.bounds().height() > 0 }
+            if (button == null) nodes().firstOrNull { it.isScrollable }?.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+            SystemClock.sleep(200)
+        }
+        click("新建并加入")
+        waitFor { savedName == "新建验证歌单" }
+    }
+
+    private fun isTabSelected(label: String): Boolean {
+        var node = nodes().firstOrNull { it.text?.toString() == label } ?: return false
+        // long: TextButton 的标签和选择语义可能分属子节点与父节点，沿真实无障碍层级读取选择状态。
+        while (true) {
+            if (node.isSelected) return true
+            node = node.parent ?: return false
+        }
     }
 
     private fun showHarness() {

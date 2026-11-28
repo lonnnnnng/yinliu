@@ -35,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -163,6 +164,31 @@ private val artworkHttpClient = OkHttpClient.Builder().callTimeout(12, TimeUnit.
 private val artworkLoads = Semaphore(4)
 private val artworkMemoryCache = object : LruCache<String, Bitmap>(16 * 1024 * 1024) {
     override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
+}
+
+@Composable
+internal fun rememberPlayerTint(localPath: String, remoteUrl: String): Color {
+    val context = LocalContext.current
+    val tint by produceState(Color(0xFF252831), localPath, remoteUrl) {
+        value = withContext(Dispatchers.IO) {
+            artworkLoads.withPermit {
+                val bitmap = loadAlbumArtworkBitmap(context, localPath.takeIf { it.isNotBlank() },
+                    remoteUrl.takeIf { it.isNotBlank() }, artworkHttpClient)
+                if (bitmap == null) return@withPermit Color(0xFF252831)
+                // long: 仅封面变化时在后台稀疏采样，压低亮度保证白字对比；复用有界位图缓存，不在旋转帧解码。
+                var red = 0L; var green = 0L; var blue = 0L
+                for (y in 0 until 8) for (x in 0 until 8) {
+                    val pixel = bitmap.getPixel(x * (bitmap.width - 1) / 7, y * (bitmap.height - 1) / 7)
+                    red += android.graphics.Color.red(pixel)
+                    green += android.graphics.Color.green(pixel)
+                    blue += android.graphics.Color.blue(pixel)
+                }
+                Color((red / 64f / 255f * 0.25f + 0.08f),
+                    (green / 64f / 255f * 0.25f + 0.08f), (blue / 64f / 255f * 0.25f + 0.08f))
+            }
+        }
+    }
+    return tint
 }
 
 private suspend fun loadAlbumArtworkBitmap(

@@ -27,9 +27,9 @@ fun SettingsMenuSection(
     onOpenContentSource: () -> Unit, onOpenSource: () -> Unit, onOpenPlayback: () -> Unit,
     onOpenNotification: () -> Unit, onOpenAppUpdate: () -> Unit, appVersion: String, modifier: Modifier = Modifier,
 ) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(24.dp)) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(20.dp)) {
         SettingsGroup("聆听体验") {
-            SettingsMenuItem("播放设置", "音量、音效、播放模式与定时关闭", Icons.Filled.Tune, onOpenPlayback)
+            SettingsMenuItem("播放设置", "音量、重试与跳歌、播放模式", Icons.Filled.Tune, onOpenPlayback)
             HorizontalDivider(color = MusicAppColors.Line, modifier = Modifier.padding(start = 64.dp))
             SettingsMenuItem("通知与锁屏", if (notificationPermissionGranted) "已授权 · 在锁屏上控制音乐" else "开启通知，使用系统媒体控制", Icons.Filled.NotificationsNone, onOpenNotification)
         }
@@ -45,7 +45,7 @@ fun SettingsMenuSection(
                     val selected = currentThemeMode == mode
                     Surface(onClick = { onThemeModeChange(mode) }, modifier = Modifier.weight(1f),
                         shape = MusicAppShapes.Card, color = if (selected) MusicAppColors.PrimarySoft else MusicAppColors.SurfaceSoft) {
-                        Column(Modifier.padding(vertical = 20.dp, horizontal = 6.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                        Column(Modifier.padding(vertical = 16.dp, horizontal = 6.dp), horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Icon(when (mode) {
                                 AppThemeMode.SYSTEM -> Icons.Filled.BrightnessAuto
@@ -75,9 +75,9 @@ private fun SettingsGroup(title: String, content: @Composable ColumnScope.() -> 
 @Composable
 private fun SettingsMenuItem(title: String, subtitle: String, icon: ImageVector, onClick: () -> Unit) {
     Surface(onClick = onClick, color = Color.Transparent) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 84.dp).padding(horizontal = 16.dp, vertical = 16.dp),
+        Row(Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(horizontal = 16.dp, vertical = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, null, Modifier.size(24.dp), tint = MusicAppColors.Primary)
+            Icon(icon, null, Modifier.size(24.dp), tint = MusicAppColors.InkMuted)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Text(title, style = MaterialTheme.typography.titleSmall, color = MusicAppColors.Ink)
                 Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MusicAppColors.InkMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)

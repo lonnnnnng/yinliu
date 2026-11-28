@@ -101,7 +101,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import com.lonnnnnng.musicplayer.lyric.LrcParser
 import com.lonnnnnng.musicplayer.model.MusicItem
 import com.lonnnnnng.musicplayer.model.SourceId
 import com.lonnnnnng.musicplayer.model.playbackIdentityKey
@@ -126,6 +125,9 @@ data class RankingsPageState(
     val searchAllPage: Int,
     val searchResults: List<MusicItem>,
     val isSearching: Boolean,
+    val searchError: String? = null,
+    val listsError: String? = null,
+    val musicError: String? = null,
     val supportedSources: List<SourceId>,
     val source: String,
     val lists: List<OnlineListInfo>,
@@ -266,25 +268,15 @@ fun RankingsPage(
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Surface(onClick = onOpenFavorites, color = MusicAppColors.PrimarySoft, shape = MusicAppShapes.CompactCard, modifier = Modifier.weight(1f)) {
-                Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.Favorite, null, Modifier.size(20.dp), tint = PageAccent)
-                    Text("我喜欢的", color = PageInk, style = MaterialTheme.typography.labelLarge)
-                }
-            }
-            Surface(onClick = onOpenPlaylists, color = MusicAppColors.SurfaceSoft, shape = MusicAppShapes.CompactCard, modifier = Modifier.weight(1f)) {
-                Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Filled.LibraryMusic, null, Modifier.size(20.dp), tint = PageMuted)
-                    Text("我的歌单", color = PageInk, style = MaterialTheme.typography.labelLarge)
-                }
-            }
+            HomeMusicShortcut("我喜欢的", "收藏每一次心动", Icons.Filled.Favorite, onOpenFavorites, Modifier.weight(1f))
+            HomeMusicShortcut("我的歌单", "把好歌放在一起", Icons.Filled.LibraryMusic, onOpenPlaylists, Modifier.weight(1f))
         }
         if (state.recentlyPlayed.isNotEmpty()) {
             Text("最近听过", color = PageInk, style = MaterialTheme.typography.titleLarge)
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 state.recentlyPlayed.take(8).forEach { music ->
-                    Column(Modifier.width(112.dp).clickable { onPlayRecent(music) }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        AlbumArtworkImage("", music.artworkUrl.orEmpty(), music.name, Modifier.size(112.dp))
+                    Column(Modifier.width(136.dp).clickable { onPlayRecent(music) }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        AlbumArtworkImage("", music.artworkUrl.orEmpty(), music.name, Modifier.size(136.dp))
                         Text(music.name, color = PageInk, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(music.singers.joinToString(" / "), color = PageMuted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
@@ -295,6 +287,8 @@ fun RankingsPage(
         OnlineListPanel(
                 onAddMusicToPlaylist = onAddMusicToPlaylist,
             title = "排行榜",
+            listsError = state.listsError,
+            musicError = state.musicError,
             listLayout = OnlineListLayout.RANKING_CHIPS,
             supportedSources = state.supportedSources,
             source = state.source,
@@ -361,6 +355,8 @@ fun SearchDetailPage(
                 page = state.searchPage,
                 allPage = state.searchAllPage,
                 isLoadingMore = state.isSearching,
+                loadError = state.searchError,
+                onRetry = { onLoadSearchPage(if (state.searchResults.isEmpty()) "1" else ((state.searchPage.toIntOrNull() ?: 1) + 1).toString()) },
                 canPlayMusic = canPlayMusic,
                 onSelectMusic = onSelectMusic,
                 onPlayMusic = onPlayMusic,
@@ -607,28 +603,42 @@ private fun LibraryOverviewPanel(playlistCount: Int, queueCount: Int, favoriteCo
     recentCount: Int, historyCount: Int, onOpenPlaylists: () -> Unit, onOpenQueue: () -> Unit,
     onOpenFavorites: () -> Unit, onOpenDownloads: () -> Unit, onOpenRecent: () -> Unit, onOpenHistory: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
-        Surface(onClick = onOpenFavorites, color = MusicAppColors.PrimarySoft, shape = MusicAppShapes.Card) {
-            Row(Modifier.fillMaxWidth().padding(24.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                Icon(Icons.Filled.Favorite, null, Modifier.size(46.dp), tint = PageAccent)
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("我喜欢的音乐", color = PageInk, style = MaterialTheme.typography.titleLarge)
-                    Text("$favoriteCount 首 · 每一次心动，都值得留住", color = PageMuted, style = MaterialTheme.typography.bodySmall)
+        Surface(onClick = onOpenFavorites, color = Color(0xFF3B202A), shape = MusicAppShapes.Card) {
+            Row(Modifier.fillMaxWidth().background(Brush.horizontalGradient(listOf(Color(0xFF652C3C), Color(0xFF25212E))))
+                .padding(24.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                Surface(color = Color.White.copy(alpha = 0.08f), shape = MusicAppShapes.CompactCard, modifier = Modifier.size(86.dp)) {
+                    Box(contentAlignment = Alignment.Center) { Icon(Icons.Filled.Favorite, null, Modifier.size(42.dp), tint = Color(0xFFFFA0B1)) }
                 }
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = PageAccent)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("我喜欢的音乐", color = Color.White, style = MaterialTheme.typography.titleLarge)
+                    Text("$favoriteCount 首收藏", color = Color(0xFFE2C8CE), style = MaterialTheme.typography.bodyMedium)
+                }
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Color.White)
             }
         }
-        Text("你的音乐库", color = PageInk, style = MaterialTheme.typography.titleLarge)
-        Column {
-        LibraryRouteRow("我的歌单", "$playlistCount 个歌单", Icons.Filled.LibraryMusic, PageAccent, onOpenPlaylists)
-        LibraryDivider()
-        LibraryRouteRow("已下载", "$downloadedCount 首，可离线播放", Icons.Filled.FileDownload, PageInk, onOpenDownloads)
-        LibraryDivider()
-        LibraryRouteRow("最近播放", "$historyCount 条播放和搜索记录", Icons.Filled.History, PageInk, onOpenHistory)
-        LibraryDivider()
-        LibraryRouteRow("最近加入", "$recentCount 首曲库歌曲", Icons.Filled.LibraryMusic, PageInk, onOpenRecent)
-        LibraryDivider()
-        LibraryRouteRow("播放队列", "$queueCount 首待播放", Icons.AutoMirrored.Filled.QueueMusic, PageInk, onOpenQueue)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+            LibraryShortcut("已下载", downloadedCount, Icons.Filled.FileDownload, onOpenDownloads, Modifier.weight(1f))
+            LibraryShortcut("最近播放", historyCount, Icons.Filled.History, onOpenHistory, Modifier.weight(1f))
+            LibraryShortcut("播放队列", queueCount, Icons.AutoMirrored.Filled.QueueMusic, onOpenQueue, Modifier.weight(1f))
         }
+        Text("我的收藏夹", color = PageInk, style = MaterialTheme.typography.titleLarge)
+        Surface(color = PagePanel, shape = MusicAppShapes.Card) {
+            Column {
+                LibraryRouteRow("我的歌单", "$playlistCount 个歌单", Icons.Filled.LibraryMusic, PageAccent, onOpenPlaylists)
+                LibraryDivider()
+                LibraryRouteRow("最近加入", "$recentCount 首曲库歌曲", Icons.Filled.LibraryMusic, PageInk, onOpenRecent)
+            }
+        }
+    }
+}
+
+@Composable
+private fun LibraryShortcut(label: String, count: Int, icon: ImageVector, action: () -> Unit, modifier: Modifier) {
+    Column(modifier.clip(MusicAppShapes.CompactCard).clickable(onClick = action).padding(vertical = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Icon(icon, null, Modifier.size(28.dp), tint = PageInk)
+        Text(label, color = PageInk, style = MaterialTheme.typography.titleSmall)
+        Text("$count", color = PageMuted, style = MaterialTheme.typography.labelMedium)
     }
 }
 
@@ -706,158 +716,6 @@ private fun LibraryDivider() {
         color = PageLine,
         modifier = Modifier.padding(start = 56.dp),
     )
-}
-
-@Composable
-fun PlaybackDetailPage(state: PlaybackDetailPageState, onPlayPause: () -> Unit,
-    onPrevious: () -> Unit, onNext: () -> Unit, onSeekToPosition: (Long) -> Unit,
-    onToggleFavorite: () -> Unit, onCyclePlayMode: () -> Unit, onOpenQueue: () -> Unit,
-    onDownloadCurrent: () -> Unit, onToggleSleepTimer: () -> Unit, modifier: Modifier = Modifier) {
-    var showLyrics by rememberSaveable { mutableStateOf(false) }
-    BoxWithConstraints(modifier.fillMaxSize()) {
-        val coverSize = minOf(maxWidth - 56.dp, (maxHeight * 0.43f).coerceAtLeast(168.dp), 340.dp)
-        val bottomBreathingRoom = if (maxHeight >= 700.dp) 40.dp else 8.dp
-        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Column(Modifier.weight(1f).fillMaxWidth()) {
-                Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)) {
-                    FilterChip(selected = !showLyrics, onClick = { showLyrics = false }, label = { Text("封面") })
-                    FilterChip(selected = showLyrics, onClick = { showLyrics = true }, label = { Text("歌词") })
-                }
-                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                    // long: 余下高度分给封面和曲目信息两组之间的留白，不拉散组内文字；短屏内容超高时仍可滚动。
-                    Column(
-                        Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-                            .heightIn(min = maxHeight).padding(horizontal = 28.dp, vertical = 8.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.SpaceEvenly,
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            if (showLyrics) {
-                                LyricDisplayPanel(state, Modifier.fillMaxWidth().height(coverSize))
-                            } else {
-                                AlbumArtworkImage(state.displayArtworkPath, state.displayArtworkUrl, state.currentMusic?.name ?: "音流",
-                                    Modifier.size(coverSize))
-                            }
-                        }
-                        Column(Modifier.fillMaxWidth().padding(top = 24.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text(state.currentMusic?.name ?: "还没有正在播放的歌曲", color = PageInk,
-                                        style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                    Text(state.currentMusic?.singers?.joinToString(" / ")?.ifBlank { "未知歌手" } ?: "搜索一首喜欢的歌，开始聆听",
-                                        color = PageMuted, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                                IconButton(onClick = onToggleFavorite, enabled = state.currentMusic != null) {
-                                    Icon(if (state.isCurrentFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                                        if (state.isCurrentFavorite) "取消收藏" else "收藏当前歌曲", tint = if (state.isCurrentFavorite) PageAccent else PageMuted)
-                                }
-                            }
-                            if (!showLyrics && state.lyricPreview.isNotBlank() && state.lyricPreview != "暂无当前歌词") {
-                                Text(state.lyricPreview, color = PageMuted, style = MaterialTheme.typography.bodyMedium, maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth().clickable { showLyrics = true })
-                            }
-                            state.playbackResolveInfo?.takeIf(String::isNotBlank)?.let {
-                                Text(it, color = PageMuted, style = MaterialTheme.typography.bodySmall, maxLines = 2, textAlign = TextAlign.Center)
-                            }
-                            BufferingStatusLine(state.playerState, state.playbackUiState, state.logText, Modifier.fillMaxWidth())
-                        }
-                    }
-                }
-            }
-            // long: 整组控制适度离开屏幕底边，与歌曲信息均匀衔接；最底一排仍然只保留三项播放主控。
-            Column(Modifier.fillMaxWidth().padding(start = 28.dp, end = 28.dp, top = 8.dp, bottom = bottomBreathingRoom),
-                verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    PlayerUtilityButton("切换播放模式：${state.queueState.playMode.shortLabel()}", state.queueState.playMode.icon(), onCyclePlayMode)
-                    PlayerDownloadUtilityButton(state.currentDownloadState, state.currentMusic != null && state.currentDownloadState == TrackDownloadState.NONE, onDownloadCurrent)
-                    PlayerUtilityButton("定时关闭：${state.sleepTimerText}", Icons.Filled.Schedule, onToggleSleepTimer, active = state.isSleepTimerActive)
-                    PlayerUtilityButton("播放队列", Icons.AutoMirrored.Filled.QueueMusic, onOpenQueue)
-                }
-                PlayerSeekBar(state.playerState, state.playbackUiState is PlaybackUiState.ResolvingUrl, onSeekToPosition, Modifier.fillMaxWidth())
-                PlaybackControlRow(state, onPlayPause, onPrevious, onNext, Modifier.fillMaxWidth())
-            }
-        }
-    }
-}
-
-
-
-@Composable
-private fun PlayerUtilityButton(
-    contentDescription: String,
-    icon: ImageVector,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    active: Boolean = false,
-) {
-    IconButton(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = modifier.size(48.dp),
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            tint = when {
-                !enabled -> PageMuted.copy(alpha = 0.40f)
-                active -> PageAccent
-                else -> PageInk
-            },
-            modifier = Modifier.size(if (active) 25.dp else 23.dp),
-        )
-    }
-}
-
-@Composable
-private fun PlayerDownloadUtilityButton(
-    state: TrackDownloadState,
-    enabled: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val description = when (state) {
-        TrackDownloadState.NONE -> "下载当前歌曲"
-        TrackDownloadState.QUEUED -> "当前歌曲已加入下载队列"
-        TrackDownloadState.DOWNLOADING -> "当前歌曲正在下载"
-        TrackDownloadState.DOWNLOADED -> "当前歌曲已下载"
-    }
-    IconButton(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = modifier.size(48.dp),
-    ) {
-        // long 2026-07-04 09:30:46: 下载按钮留在播放页工具行内，通过图标状态表达队列进度，避免新增文字挤压播放器控制区。
-        when (state) {
-            TrackDownloadState.DOWNLOADING -> CircularProgressIndicator(
-                modifier = Modifier
-                    .size(22.dp)
-                    .semantics { contentDescription = description },
-                color = PageAccent,
-                strokeWidth = 2.dp,
-            )
-            TrackDownloadState.DOWNLOADED -> Icon(
-                imageVector = Icons.Filled.CheckCircle,
-                contentDescription = description,
-                tint = PageAccent,
-                modifier = Modifier.size(24.dp),
-            )
-            TrackDownloadState.QUEUED,
-            TrackDownloadState.NONE -> Icon(
-                imageVector = Icons.Filled.FileDownload,
-                contentDescription = description,
-                tint = when {
-                    state == TrackDownloadState.QUEUED -> PageAccent.copy(alpha = 0.78f)
-                    !enabled -> PageMuted.copy(alpha = 0.40f)
-                    else -> PageInk
-                },
-                modifier = Modifier.size(23.dp),
-            )
-        }
-    }
 }
 
 @Composable
@@ -971,6 +829,8 @@ private fun SearchResultsPanel(
     page: String,
     allPage: Int,
     isLoadingMore: Boolean,
+    loadError: String?,
+    onRetry: () -> Unit,
     canPlayMusic: (MusicItem) -> Boolean,
     onSelectMusic: (MusicItem) -> Unit,
     onPlayMusic: (MusicItem) -> Unit,
@@ -986,7 +846,7 @@ private fun SearchResultsPanel(
     val currentPage = page.toIntOrNull() ?: 1
     SectionPanel(
         title = keyword.ifBlank { "搜索结果" },
-        subtitle = if (tracks.isEmpty()) "没有找到匹配歌曲" else "已加载 ${tracks.size} / $total 首",
+        subtitle = if (loadError != null) "请求未完成，可重试继续加载" else if (tracks.isEmpty()) "没有找到匹配歌曲" else "已加载 ${tracks.size} / $total 首",
         action = {
             PlaylistHeaderActionButton(
                 onClick = onAddToPlaylist,
@@ -994,7 +854,7 @@ private fun SearchResultsPanel(
             )
         },
     ) {
-        if (tracks.isEmpty() && !isLoadingMore) {
+        if (tracks.isEmpty() && !isLoadingMore && loadError == null) {
             EmptyText("暂无搜索结果，换个歌曲、歌手或专辑关键词再试。")
         } else {
             tracks.forEachIndexed { index, music ->
@@ -1018,7 +878,9 @@ private fun SearchResultsPanel(
                 SkeletonTrackRow()
             }
         }
-        LoadMoreSearchFooter(
+        if (loadError != null) {
+            EmptyState("搜索未完成", loadError, "重试搜索", onRetry)
+        } else LoadMoreSearchFooter(
             currentPage = currentPage,
             allPage = allPage,
             isLoadingMore = isLoadingMore,
@@ -1135,13 +997,14 @@ private fun SongListBrowserPanel(
                 onAction = onLoadLists,
             )
         } else {
-            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                lists.take(20).forEach { item ->
-                    SongListCard(
-                        item = item,
-                        selected = item.id == selectedList?.id,
-                        onSelect = { onOpenList(item) },
-                    )
+            Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                lists.take(20).chunked(2).forEach { pair ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        pair.forEach { item ->
+                            Box(Modifier.weight(1f)) { SongListCard(item, item.id == selectedList?.id) { onOpenList(item) } }
+                        }
+                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                    }
                 }
             }
         }
@@ -1260,56 +1123,36 @@ private fun SongListDetailPanel(
         AppBackToolbar(title = list.title, onBack = onBack)
     }
 
-    Surface(
-        color = PagePanel,
-        contentColor = PageInk,
-        shape = PageShape,
-        shadowElevation = 0.dp,
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(10.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            AlbumArtworkImage(
-                localPath = "",
-                remoteUrl = list.artworkUrl.orEmpty(),
-                fallbackLabel = list.source.value,
-                modifier = Modifier.size(48.dp),
-            )
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = result?.let { "已加载 ${it.list.size} / ${it.total} 首" }
-                        ?: "${list.source.value.uppercase()} 在线歌单",
-                    color = PageInk,
-                    style = MaterialTheme.typography.titleSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = list.description?.takeIf { it.isNotBlank() } ?: "上拉自动加载更多歌曲",
-                    color = PageMuted,
-                    style = MaterialTheme.typography.labelMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+    Surface(color = MusicAppColors.Surface, shape = MusicAppShapes.Card) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                AlbumArtworkImage("", list.artworkUrl.orEmpty(), list.title, Modifier.size(126.dp))
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("${musicSourceLabel(list.source.value)} · 歌单", color = PageAccent, style = MaterialTheme.typography.labelMedium)
+                    Text(list.title, color = PageInk, style = MaterialTheme.typography.titleLarge, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    Text(result?.let { "${it.total} 首歌曲" } ?: "等待加载歌曲", color = PageMuted, style = MaterialTheme.typography.bodySmall)
+                }
             }
-            CompactActionButton(
-                text = "刷新",
-                icon = Icons.Filled.Refresh,
-                contentDescription = "刷新歌曲",
-                onClick = onReload,
-                modifier = Modifier.size(48.dp),
-            )
+            list.description?.takeIf { it.isNotBlank() }?.let {
+                Text(it, color = PageMuted, style = MaterialTheme.typography.bodyMedium, maxLines = 3, overflow = TextOverflow.Ellipsis)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Button(onClick = { result?.let { loaded -> loaded.list.firstOrNull()?.let { onSelectMusic(loaded, it) } } },
+                    enabled = result?.list?.firstOrNull()?.let(canPlayMusic) == true,
+                    shape = MusicAppShapes.Pill, modifier = Modifier.weight(1f).heightIn(min = 52.dp)) {
+                    Icon(Icons.Filled.PlayArrow, null, Modifier.size(22.dp))
+                    // long: 在线歌单逐页加载，按钮明确本次入队范围，避免把首批歌曲误称为完整歌单。
+                    Text(if (result != null && result.list.size < result.total) "播放已加载的 ${result.list.size} 首" else "播放全部", Modifier.padding(start = 6.dp))
+                }
+                IconButton(onClick = onReload, enabled = !isLoadingMusic) { Icon(Icons.Filled.Refresh, "刷新歌曲", tint = PageInk) }
+            }
         }
     }
 
     result?.let { loadedResult ->
         InlineTrackList(
                 onAddMusicToPlaylist = onAddMusicToPlaylist,
-            title = loadedResult.info.title,
+            title = "歌曲",
             subtitle = "${loadedResult.list.size} / ${loadedResult.total} 首",
             emptyText = "还没有歌曲",
             tracks = loadedResult.list,
@@ -1339,10 +1182,7 @@ private fun SongListDetailPanel(
             )
         }
     } ?: if (isLoadingMusic) {
-        TrackListLoadingCenter(
-            title = list.title,
-            subtitle = "正在加载歌曲",
-        )
+        TrackListSkeleton(title = "歌曲", rows = 6)
     } else {
         EmptyState(
             title = if (musicError != null) "歌曲加载失败" else "尚未加载歌曲",
@@ -1357,6 +1197,8 @@ private fun SongListDetailPanel(
 private fun OnlineListPanel(
     onAddMusicToPlaylist: (MusicItem) -> Unit,
     title: String,
+    listsError: String? = null,
+    musicError: String? = null,
     listLayout: OnlineListLayout,
     supportedSources: List<SourceId>,
     source: String,
@@ -1406,8 +1248,8 @@ private fun OnlineListPanel(
             }
         } else if (lists.isEmpty()) {
             EmptyState(
-                title = "暂无可选$title",
-                message = "点刷新重新拉取 ${source.ifBlank { "默认" }} 内容来源列表。",
+                title = if (listsError == null) "暂无可选$title" else "$title 加载失败",
+                message = listsError ?: "点刷新重新拉取 ${musicSourceLabel(source)} 内容来源列表。",
                 actionText = "刷新列表",
                 onAction = onLoadLists,
             )
@@ -1449,10 +1291,10 @@ private fun OnlineListPanel(
         }
         val visibleResult = musicResult?.takeIf { it.info.id == selectedList?.id }
         if (isLoadingMusic && visibleResult == null && selectedList != null) {
-            TrackListLoadingCenter(
-                title = selectedList.title,
-                subtitle = "正在加载歌曲",
-            )
+            TrackListSkeleton(title = selectedList.title, rows = 5)
+        }
+        if (musicError != null && visibleResult == null && !isLoadingMusic && selectedList != null) {
+            EmptyState("歌曲加载失败", musicError, "重试", { onLoadMusic(selectedList) })
         }
         visibleResult?.let { result ->
             InlineTrackList(
@@ -1472,7 +1314,9 @@ private fun OnlineListPanel(
                 playingMusicKeys = playingMusicKeys,
                 favoriteMusicKeys = favoriteMusicKeys,
             )
-            LoadMoreListFooter(
+            if (musicError != null) EmptyState("歌曲加载失败", musicError, "重试", {
+                onLoadPage(result.info, (result.page + 1).toString())
+            }) else LoadMoreListFooter(
                 result = result,
                 isLoadingMore = isLoadingMusic,
                 onLoadMore = { onLoadPage(result.info, (result.page + 1).toString()) },
@@ -2080,176 +1924,6 @@ private fun HistoryPanel(
 
 
 @Composable
-@OptIn(ExperimentalMaterial3Api::class)
-private fun PlayerSeekBar(playerState: PlayerState, isResolving: Boolean,
-    onSeekToPosition: (Long) -> Unit, modifier: Modifier = Modifier) {
-    val duration = if (isResolving) 0L else playerState.durationMs?.coerceAtLeast(0L) ?: 0L
-    var dragging by remember { mutableStateOf<Float?>(null) }
-    val progress = dragging ?: if (duration > 0) playerState.progressFraction() else 0f
-    Column(modifier) {
-        Slider(value = progress.coerceIn(0f, 1f), onValueChange = { dragging = it }, enabled = duration > 0,
-            onValueChangeFinished = { dragging?.let { onSeekToPosition((duration * it).toLong()) }; dragging = null },
-            modifier = Modifier.fillMaxWidth(),
-            thumb = { Box(Modifier.size(12.dp).clip(MusicAppShapes.Pill).background(if (duration > 0) PageAccent else PageMuted)) },
-            track = {
-                Box(Modifier.fillMaxWidth().height(4.dp).clip(MusicAppShapes.Pill).background(PageLine)) {
-                    Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).height(4.dp).background(PageAccent))
-                }
-            })
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text((if (dragging != null) (duration * progress).toLong() else if (isResolving) 0L else playerState.currentPositionMs).toClockText(), color = PageMuted, style = MaterialTheme.typography.labelSmall)
-            Text(if (duration > 0) duration.toClockText() else "--:--", color = PageMuted, style = MaterialTheme.typography.labelSmall)
-        }
-    }
-}
-
-@Composable
-private fun BufferingStatusLine(
-    playerState: PlayerState,
-    playbackUiState: PlaybackUiState,
-    logText: String,
-    modifier: Modifier = Modifier,
-) {
-    val text = when {
-        playbackUiState is PlaybackUiState.ResolvingUrl -> "正在解析 ${playbackUiState.request.music.name}..."
-        playbackUiState is PlaybackUiState.Error -> playbackUiState.message
-            .takeIf { it.isNotBlank() }
-            ?.let { "解析失败：$it" }
-            .orEmpty()
-        !playerState.playbackErrorMessage.isNullOrBlank() -> "播放失败：${playerState.playbackErrorMessage}"
-        playerState.isBuffering -> "缓冲中..."
-        playerState.message == "Preparing" || playerState.message == "Connecting player service" -> "正在准备播放..."
-        logText.isPlaybackDetailErrorText() -> logText
-        else -> ""
-    }
-    Box(
-        modifier = modifier.heightIn(min = 18.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = text,
-            color = PageMuted.copy(alpha = if (text.isBlank()) 0f else 1f),
-            style = MaterialTheme.typography.labelSmall,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-private fun String.isPlaybackDetailErrorText(): Boolean {
-    return startsWith("播放失败") ||
-        startsWith("解析失败") ||
-        startsWith("刷新音频地址失败") ||
-        startsWith("直链播放失败") ||
-        startsWith("自动播放下一首失败") ||
-        startsWith("播放上一首失败") ||
-        startsWith("播放下一首失败") ||
-        startsWith("队列歌曲播放失败")
-}
-
-
-
-@Composable
-private fun PlaybackControlRow(
-    state: PlaybackDetailPageState,
-    onPlayPause: () -> Unit,
-    onPrevious: () -> Unit,
-    onNext: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier = modifier,
-        horizontalArrangement = Arrangement.SpaceEvenly,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        PlayerRoundButton(
-            icon = Icons.Filled.SkipPrevious,
-            contentDescription = "上一曲",
-            onClick = onPrevious,
-            enabled = state.queueState.hasPrevious,
-        )
-        PlayerRoundButton(
-            icon = if (state.playerState.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-            contentDescription = if (state.playerState.isPlaying) "暂停" else "播放",
-            onClick = onPlayPause,
-            primary = true,
-            loading = state.playerState.isPlaybackLoading || state.playbackUiState is PlaybackUiState.ResolvingUrl,
-            modifier = Modifier.size(76.dp),
-        )
-        PlayerRoundButton(
-            icon = Icons.Filled.SkipNext,
-            contentDescription = "下一曲",
-            onClick = onNext,
-            enabled = state.queueState.hasNext,
-        )
-    }
-}
-
-@Composable
-private fun PlayerRoundButton(icon: ImageVector, contentDescription: String, onClick: () -> Unit,
-    modifier: Modifier = Modifier.size(60.dp), enabled: Boolean = true, primary: Boolean = false, loading: Boolean = false) {
-    Surface(onClick = onClick, enabled = enabled, modifier = modifier,
-        color = if (primary) PageInk else Color.Transparent,
-        contentColor = if (primary) PagePanel else if (enabled) PageInk else PageMuted.copy(alpha = 0.38f),
-        shape = MusicAppShapes.Pill) {
-        Box(contentAlignment = Alignment.Center) {
-            if (loading) CircularProgressIndicator(Modifier.size(28.dp).semantics { this.contentDescription = contentDescription }, color = PagePanel, strokeWidth = 2.dp)
-            else Icon(icon, contentDescription, Modifier.size(if (primary) 38.dp else 32.dp))
-        }
-    }
-}
-
-@Composable
-private fun LyricDisplayPanel(
-    state: PlaybackDetailPageState,
-    modifier: Modifier = Modifier,
-) {
-    val lyricRows = remember(state.lyricText, state.playerState.currentPositionMs) {
-        state.lyricText.displayLyricRows(state.playerState.currentPositionMs)
-    }
-    LyricWindow(
-        currentText = state.lyricPreview.ifBlank { "暂无当前歌词" },
-        rows = lyricRows,
-        modifier = modifier,
-    )
-}
-
-@Composable
-private fun LyricWindow(
-    currentText: String,
-    rows: List<LyricDisplayRow>,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier = modifier.verticalScroll(rememberScrollState()).padding(horizontal = 2.dp, vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(9.dp, Alignment.CenterVertically),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        if (rows.isEmpty()) {
-            Text(
-                text = currentText,
-                color = PageInk,
-                style = MaterialTheme.typography.titleLarge,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        } else {
-            rows.forEach { row ->
-                Text(
-                    text = row.text,
-                    color = if (row.active) PageInk else PageMuted,
-                    style = if (row.active) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyMedium,
-                    textAlign = TextAlign.Center,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        }
-    }
-}
-
-@Composable
 private fun SectionPanel(title: String, subtitle: String, modifier: Modifier = Modifier,
     action: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2344,66 +2018,6 @@ private fun TrackListSkeleton(
 }
 
 @Composable
-private fun TrackListLoadingCenter(
-    title: String,
-    subtitle: String,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = "歌曲",
-                color = PageInk,
-                style = MaterialTheme.typography.titleSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                text = title,
-                color = PageMuted,
-                style = MaterialTheme.typography.labelMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-            PlaylistHeaderActionButton(
-                onClick = {},
-                enabled = false,
-            )
-        }
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(260.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(28.dp),
-                    strokeWidth = 2.4.dp,
-                    color = PageAccent,
-                )
-                Text(
-                    text = subtitle,
-                    color = PageInk,
-                    style = MaterialTheme.typography.labelLarge,
-                    maxLines = 1,
-                )
-                Text(
-                    text = "内容加载完成后会自动显示在这里",
-                    color = PageMuted,
-                    style = MaterialTheme.typography.labelSmall,
-                    maxLines = 1,
-                )
-            }
-        }
-    }
-}
-
-@Composable
 private fun RankingChipSkeleton() {
     Row(
         modifier = Modifier
@@ -2431,25 +2045,15 @@ private fun RankingChipSkeleton() {
 
 @Composable
 private fun SongListSkeleton(rows: Int) {
-    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-        repeat(rows.coerceAtLeast(1)) {
-            Surface(
-                color = PagePanel,
-                shape = PageShape,
-                border = BorderStroke(1.dp, PageLine),
-            ) {
-                Row(
-                    modifier = Modifier.padding(8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(9.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    SkeletonBar(width = 48.dp, height = 48.dp, shape = MusicAppShapes.CompactCard)
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(7.dp),
-                    ) {
-                        SkeletonBar(width = 160.dp, height = 13.dp)
-                        SkeletonBar(width = 220.dp, height = 10.dp)
+    // long: 首次加载复用双列封面的几何，完成后保持同样布局，减少内容位移。
+    Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
+        repeat(rows.coerceIn(1, 3)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                repeat(2) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(MusicAppShapes.Cover).background(PagePanel))
+                        Box(Modifier.fillMaxWidth(0.85f).height(14.dp).background(PageLine, MusicAppShapes.Pill))
+                        Box(Modifier.fillMaxWidth(0.45f).height(10.dp).background(PageLine, MusicAppShapes.Pill))
                     }
                 }
             }
@@ -2462,11 +2066,11 @@ private fun SkeletonTrackRow() {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(42.dp),
+            .height(68.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SkeletonBar(width = 26.dp, height = 20.dp)
+        SkeletonBar(width = 48.dp, height = 48.dp, shape = MusicAppShapes.Cover)
         Column(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(7.dp),
@@ -2663,29 +2267,52 @@ private fun CompactTrackRow(
 
 @Composable
 private fun OnlineListCard(item: OnlineListInfo, selected: Boolean, onSelect: () -> Unit) {
-    Surface(onClick = onSelect, color = if (selected) MusicAppColors.PrimarySoft else MusicAppColors.SurfaceSoft,
-        shape = MusicAppShapes.Card, modifier = Modifier.width(156.dp)) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-            Icon(Icons.Filled.LibraryMusic, null, Modifier.size(28.dp), tint = if (selected) PageAccent else PageMuted)
-            Text(item.title, color = if (selected) PageAccent else PageInk, style = MaterialTheme.typography.titleMedium,
+    Surface(onClick = onSelect, color = if (selected) MusicAppColors.PrimarySoft else MusicAppColors.Surface,
+        shape = MusicAppShapes.Card, modifier = Modifier.width(148.dp),
+        border = if (selected) BorderStroke(1.dp, PageAccent.copy(alpha = 0.45f)) else null) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.GraphicEq, null, Modifier.size(24.dp), tint = PageAccent)
+                Spacer(Modifier.weight(1f))
+                Icon(Icons.Filled.PlayArrow, null, Modifier.size(18.dp), tint = PageMuted)
+            }
+            Text(item.title, color = PageInk, style = MaterialTheme.typography.titleLarge,
                 maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(if (selected) "正在浏览" else musicSourceLabel(item.source.value), color = PageMuted, style = MaterialTheme.typography.bodySmall)
+            Text(if (selected) "正在浏览" else musicSourceLabel(item.source.value), color = if (selected) PageAccent else PageMuted,
+                style = MaterialTheme.typography.bodySmall)
         }
     }
 }
 
 @Composable
 private fun SongListCard(item: OnlineListInfo, selected: Boolean, onSelect: () -> Unit) {
-    Surface(onClick = onSelect, color = if (selected) MusicAppColors.PrimarySoft else Color.Transparent,
-        shape = MusicAppShapes.Card, modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            AlbumArtworkImage("", item.artworkUrl.orEmpty(), item.title, Modifier.size(88.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(item.title, color = PageInk, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Text(item.description?.takeIf { it.isNotBlank() } ?: musicSourceLabel(item.source.value),
-                    color = PageMuted, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    Column(Modifier.fillMaxWidth().clip(MusicAppShapes.CompactCard).clickable(onClick = onSelect),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box {
+            AlbumArtworkImage("", item.artworkUrl.orEmpty(), item.title, Modifier.fillMaxWidth())
+            Surface(color = Color.Black.copy(alpha = 0.4f), shape = MusicAppShapes.Pill,
+                modifier = Modifier.align(Alignment.BottomEnd).padding(8.dp)) {
+                Icon(Icons.Filled.PlayArrow, null, Modifier.padding(7.dp).size(20.dp), tint = Color.White)
             }
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = PageMuted, modifier = Modifier.size(20.dp))
+        }
+        Text(item.title, color = if (selected) PageAccent else PageInk, style = MaterialTheme.typography.titleSmall,
+            maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(musicSourceLabel(item.source.value), color = PageMuted, style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+@Composable
+private fun HomeMusicShortcut(title: String, subtitle: String, icon: ImageVector, action: () -> Unit, modifier: Modifier = Modifier) {
+    Surface(onClick = action, color = PagePanel, shape = MusicAppShapes.Card, modifier = modifier) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Surface(color = MusicAppColors.PrimarySoft, shape = MusicAppShapes.Pill) {
+                Icon(icon, null, Modifier.padding(12.dp).size(22.dp), tint = PageAccent)
+            }
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(title, color = PageInk, style = MaterialTheme.typography.titleSmall)
+                Text(subtitle, color = PageMuted, style = MaterialTheme.typography.bodySmall, maxLines = 2)
+            }
         }
     }
 }
@@ -2740,23 +2367,6 @@ private fun QueueDialogRow(index: Int, music: MusicItem, active: Boolean, canPla
 }
 
 
-
-private fun PlayMode.shortLabel(): String {
-    return when (this) {
-        PlayMode.SEQUENCE -> "顺序"
-        PlayMode.REPEAT_ALL -> "循环"
-        PlayMode.REPEAT_ONE -> "单曲"
-        PlayMode.SHUFFLE -> "随机"
-    }
-}
-
-private fun PlayMode.icon(): ImageVector {
-    return when (this) {
-        PlayMode.SHUFFLE -> Icons.Filled.Shuffle
-        PlayMode.REPEAT_ONE -> Icons.Filled.RepeatOne
-        else -> Icons.Filled.Repeat
-    }
-}
 
 @Composable
 private fun EmptyText(text: String) {
@@ -2815,44 +2425,4 @@ private fun String.toPlaylistTypeLabel(): String {
         "download" -> "下载"
         else -> "歌单"
     }
-}
-
-private data class LyricDisplayRow(
-    val text: String,
-    val active: Boolean,
-)
-
-private fun String.displayLyricRows(positionMs: Long): List<LyricDisplayRow> {
-    if (isBlank()) return emptyList()
-    val lines = LrcParser.parse(this).lines
-    if (lines.isEmpty()) return emptyList()
-
-    val activeIndex = lines
-        .indexOfLast { it.timeMs <= positionMs }
-        .takeIf { it >= 0 }
-        ?: 0
-    val maxVisibleRows = 9
-    val initialStart = (activeIndex - maxVisibleRows / 2).coerceAtLeast(0)
-    val endExclusive = (initialStart + maxVisibleRows).coerceAtMost(lines.size)
-    val start = (endExclusive - maxVisibleRows).coerceAtLeast(0)
-
-    return lines.subList(start, endExclusive).mapIndexed { offset, line ->
-        LyricDisplayRow(
-            text = line.text,
-            active = start + offset == activeIndex,
-        )
-    }
-}
-
-private fun PlayerState.progressFraction(): Float {
-    val duration = durationMs ?: return if (isPlaying) 0.16f else 0f
-    if (duration <= 0L) return 0f
-    return (currentPositionMs.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
-}
-
-private fun Long.toClockText(): String {
-    val totalSeconds = (this / 1000).coerceAtLeast(0)
-    val minutes = totalSeconds / 60
-    val seconds = totalSeconds % 60
-    return "$minutes:${seconds.toString().padStart(2, '0')}"
 }

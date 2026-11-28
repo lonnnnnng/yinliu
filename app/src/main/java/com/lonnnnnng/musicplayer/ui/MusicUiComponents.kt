@@ -1,5 +1,7 @@
 package com.lonnnnnng.musicplayer.ui
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -31,7 +33,7 @@ internal fun musicSourceLabel(source: String): String = when (source.lowercase()
 internal fun MusicSearchField(value: String, onChange: (String) -> Unit, onSearch: () -> Unit, busy: Boolean = false) {
     OutlinedTextField(
         value = value, onValueChange = onChange, modifier = Modifier.fillMaxWidth(), singleLine = true,
-        shape = MusicAppShapes.Card,
+        shape = MusicAppShapes.Pill,
         placeholder = { Text("搜索歌曲、歌手、专辑", style = MaterialTheme.typography.bodyLarge) },
         leadingIcon = { Icon(Icons.Filled.Search, null) },
         trailingIcon = {
@@ -43,13 +45,14 @@ internal fun MusicSearchField(value: String, onChange: (String) -> Unit, onSearc
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { if (value.isNotBlank() && !busy) onSearch() }),
         colors = OutlinedTextFieldDefaults.colors(
-            focusedContainerColor = MusicAppColors.SurfaceSoft, unfocusedContainerColor = MusicAppColors.SurfaceSoft,
+            focusedContainerColor = MusicAppColors.Surface, unfocusedContainerColor = MusicAppColors.Surface,
             focusedBorderColor = MusicAppColors.Primary, unfocusedBorderColor = Color.Transparent,
             unfocusedPlaceholderColor = MusicAppColors.InkMuted,
         ),
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun MusicTrackRow(
     music: MusicItem,
@@ -65,10 +68,10 @@ internal fun MusicTrackRow(
 ) {
     var menu by remember { mutableStateOf(false) }
     Surface(color = if (playing) MusicAppColors.PrimarySoft else Color.Transparent, shape = MusicAppShapes.CompactCard) {
-        Row(Modifier.fillMaxWidth().clickable(onClick = onSelect).padding(vertical = 10.dp, horizontal = 2.dp),
+        Row(Modifier.fillMaxWidth().clickable(onClick = onSelect).padding(vertical = 8.dp, horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Box {
-                AlbumArtworkImage("", music.artworkUrl.orEmpty(), music.name, Modifier.size(52.dp))
+                AlbumArtworkImage("", music.artworkUrl.orEmpty(), music.name, Modifier.size(48.dp))
                 if (playing) Surface(color = MusicAppColors.Primary, shape = CircleShape, modifier = Modifier.align(Alignment.BottomEnd).size(20.dp)) {
                     Icon(Icons.Filled.GraphicEq, "当前歌曲", Modifier.padding(3.dp), tint = MaterialTheme.colorScheme.onPrimary)
                 }
@@ -85,20 +88,36 @@ internal fun MusicTrackRow(
             }
             Box {
                 IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "歌曲操作", tint = MusicAppColors.InkMuted) }
-                // long: 低频下载收进菜单，保留播放和完整下载状态，歌曲名称不会被多排小按钮挤掉。
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text("加入歌单") }, leadingIcon = { Icon(Icons.Filled.LibraryMusic, null) },
-                        onClick = { menu = false; onAddToPlaylist() })
-                    DropdownMenuItem(text = { Text("立即播放") }, enabled = canPlay,
-                        leadingIcon = { Icon(Icons.Filled.PlayArrow, null) }, onClick = { menu = false; onPlay() })
-                    DropdownMenuItem(text = { Text(when (downloadState) {
-                        TrackDownloadState.NONE -> "下载歌曲"
-                        TrackDownloadState.QUEUED -> "已加入下载队列"
-                        TrackDownloadState.DOWNLOADING -> "正在下载"
-                        TrackDownloadState.DOWNLOADED -> "已下载"
-                    }) }, enabled = canPlay && downloadState == TrackDownloadState.NONE,
-                        leadingIcon = { Icon(Icons.Filled.FileDownload, null) }, onClick = { menu = false; onDownload() })
+
+            }
+        }
+    }
+    if (menu) {
+        ModalBottomSheet(onDismissRequest = { menu = false }, containerColor = MusicAppColors.Surface) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    AlbumArtworkImage("", music.artworkUrl.orEmpty(), music.name, Modifier.size(56.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(music.name, color = MusicAppColors.Ink, style = MaterialTheme.typography.titleMedium, maxLines = 2)
+                        Text(music.singers.joinToString(" / "), color = MusicAppColors.InkMuted, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
                 }
+                HorizontalDivider(Modifier.padding(vertical = 8.dp), color = MusicAppColors.Line)
+                DropdownMenuItem(text = { Text("加入歌单") }, leadingIcon = { Icon(Icons.Filled.LibraryMusic, null) },
+                    onClick = { menu = false; onAddToPlaylist() })
+                DropdownMenuItem(text = { Text("立即播放") }, enabled = canPlay, leadingIcon = { Icon(Icons.Filled.PlayArrow, null) },
+                    onClick = { menu = false; onPlay() })
+                DropdownMenuItem(text = { Text(if (favorite) "取消收藏" else "收藏歌曲") },
+                    leadingIcon = { Icon(if (favorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, null) },
+                    onClick = { menu = false; onFavorite() })
+                DropdownMenuItem(text = { Text(when (downloadState) {
+                    TrackDownloadState.NONE -> "下载歌曲"
+                    TrackDownloadState.QUEUED -> "已加入下载队列"
+                    TrackDownloadState.DOWNLOADING -> "正在下载"
+                    TrackDownloadState.DOWNLOADED -> "已下载"
+                }) }, enabled = canPlay && downloadState == TrackDownloadState.NONE,
+                    leadingIcon = { Icon(Icons.Filled.FileDownload, null) }, onClick = { menu = false; onDownload() })
             }
         }
     }

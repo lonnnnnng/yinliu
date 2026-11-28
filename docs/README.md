@@ -19,6 +19,8 @@
 
 ## 当前实现与验证
 
+- [18-netease-ui-20261129.md](18-netease-ui-20261129.md)：1.1.0 网易云音乐风格 UI/UX 改造及 POCO 真机验收。
+
 - [12-engine-validation-20261125.md](12-engine-validation-20261125.md)：第一轮引擎与外部源历史验收摘要。
 - [13-host-parity-20261125.md](13-host-parity-20261125.md)：宿主扩展、执行中断和兼容边界。
 - [14-background-playback-20261125.md](14-background-playback-20261125.md)：后台队列生命周期与连续播放。

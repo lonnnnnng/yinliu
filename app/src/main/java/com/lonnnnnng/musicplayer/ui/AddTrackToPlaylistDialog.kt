@@ -14,6 +14,7 @@ import com.lonnnnnng.musicplayer.model.MusicItem
 import com.lonnnnnng.musicplayer.persistence.PlaylistSummary
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun AddTrackToPlaylistDialog(
     music: MusicItem,
@@ -36,24 +37,30 @@ internal fun AddTrackToPlaylistDialog(
             finally { saving = false }
         }
     }
-    AlertDialog(
-        onDismissRequest = { if (!saving) onDismiss() },
-        title = { Text("加入歌单") },
-        text = {
-            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(music.name, style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = { !saving })
+    ModalBottomSheet(onDismissRequest = { if (!saving) onDismiss() }, sheetState = sheet,
+        containerColor = MusicAppColors.Surface) {
+        // long: 键盘与大字体会缩短可用高度，整张表单可滚动才能保证提交和错误提示始终可达。
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("加入歌单", style = MaterialTheme.typography.titleLarge, color = MusicAppColors.Ink)
+            Text(music.name, style = MaterialTheme.typography.bodyMedium, color = MusicAppColors.InkMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Column(Modifier.heightIn(max = 240.dp).verticalScroll(rememberScrollState())) {
                 playlists.forEach { playlist ->
                     TextButton(onClick = { save(playlist.id, playlist.name) }, enabled = !saving, modifier = Modifier.fillMaxWidth()) {
                         Icon(Icons.Filled.LibraryMusic, null, Modifier.size(20.dp))
-                        Text(playlist.name, Modifier.weight(1f).padding(start = 12.dp), maxLines = 2)
+                        Text(playlist.name, Modifier.weight(1f).padding(start = 12.dp), maxLines = 2, color = MusicAppColors.Ink)
                     }
                 }
-                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("新建歌单名称") },
-                    singleLine = true, enabled = !saving, modifier = Modifier.fillMaxWidth(), shape = MusicAppShapes.CompactCard)
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             }
-        },
-        confirmButton = { TextButton(onClick = { save(null, name) }, enabled = name.isNotBlank() && !saving) { Text(if (saving) "正在保存" else "新建并加入") } },
-        dismissButton = { TextButton(onClick = onDismiss, enabled = !saving) { Text("取消") } },
-    )
+            OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("新建歌单名称") },
+                singleLine = true, enabled = !saving, modifier = Modifier.fillMaxWidth(), shape = MusicAppShapes.CompactCard)
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            Button(onClick = { save(null, name) }, enabled = name.isNotBlank() && !saving,
+                modifier = Modifier.fillMaxWidth(), shape = MusicAppShapes.Pill) {
+                Text(if (saving) "正在保存" else "新建并加入")
+            }
+            TextButton(onClick = onDismiss, enabled = !saving, modifier = Modifier.fillMaxWidth()) { Text("取消") }
+        }
+    }
 }
